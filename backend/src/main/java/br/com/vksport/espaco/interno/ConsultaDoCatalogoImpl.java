@@ -51,7 +51,9 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
                 requisitos.findByAmbienteId(ambiente.getId()).stream()
                     .map(requisito ->
                         new RequisitoConsultado(
-                            requisito.getRequerAmbienteId(), requisito.getRequerTipo()))
+                            requisito.getRequerAmbienteId(),
+                            requisito.getRequerTipo(),
+                            descrever(requisito)))
                     .toList()));
   }
 
@@ -70,5 +72,14 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
                 horario.getPreco(),
                 Map.copyOf(horario.getPrecosPorModalidade())))
         .toList();
+  }
+
+  private String descrever(AmbienteRequisito requisito) {
+    return requisito.getRequerTipo() != null
+        ? requisito.getRequerTipo().descricao()
+        : ambientes
+            .findById(requisito.getRequerAmbienteId())
+            .map(requerido -> "o Ambiente \"" + requerido.getNome() + "\"")
+            .orElse("outro Ambiente");
   }
 }
