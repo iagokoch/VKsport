@@ -69,4 +69,8 @@ class Reserva {
   void aprovar() {
     this.status = StatusDaReserva.PAGA;
   }
+
+  void cancelar() {
+    this.status = StatusDaReserva.CANCELADA;
+  }
 }

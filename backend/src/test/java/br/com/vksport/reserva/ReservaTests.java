@@ -390,6 +390,191 @@ class ReservaTests {
         .isEqualTo(350.0);
   }
 
+  @Test
+  void cancelarAReservaInteiraLiberaOIntervalo() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reserva = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+
+    assertThat(cancelar(reserva, null)).hasStatus(HttpStatus.NO_CONTENT);
+
+    assertThat(statusDa(reserva)).isEqualTo("CANCELADA");
+    assertThat(reservar(painel, TERCA, item(quadra, horario))).hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void recusaCancelarReservaJaCanceladaOuDeOutroEspaco() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reserva = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+    cancelar(reserva, null);
+    Arena outra = criarArena("America/Sao_Paulo");
+    UUID quadraDaOutra = criarQuadra(outra);
+    UUID horarioDaOutra =
+        criarHorario(outra, quadraDaOutra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reservaDaOutra = idDaReserva(reservar(outra, TERCA, item(quadraDaOutra, horarioDaOutra)));
+
+    assertThat(cancelar(reserva, null)).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(cancelar(reservaDaOutra, null)).hasStatus(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void cancelarSoAChurrasqueiraLiberaOIntervaloDelaEMantemAQuadra() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID churrasqueira = criarAmbiente(painel, "CHURRASQUEIRA", null);
+    criarRequisito(churrasqueira, quadra, null);
+    UUID horarioDaQuadra = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaChurrasqueira =
+        criarHorario(painel, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+    MvcTestResult criada =
+        reservar(
+            painel,
+            TERCA,
+            item(churrasqueira, horarioDaChurrasqueira) + "," + item(quadra, horarioDaQuadra));
+    UUID reserva = idDaReserva(criada);
+    List<UUID> itens = idsDosItens(criada);
+
+    assertThat(cancelar(reserva, itensDoCancelamento(itens.get(0))))
+        .hasStatus(HttpStatus.NO_CONTENT);
+
+    assertThat(ocupacoesAtivas(churrasqueira)).isZero();
+    assertThat(ocupacoesAtivas(quadra)).isEqualTo(1);
+    assertThat(statusDa(reserva)).isEqualTo("AGUARDANDO_PAGAMENTO");
+    assertThat(cancelar(reserva, itensDoCancelamento(itens.get(1))))
+        .hasStatus(HttpStatus.NO_CONTENT);
+    assertThat(statusDa(reserva)).isEqualTo("CANCELADA");
+  }
+
+  @Test
+  void naoCancelaAQuadraEnquantoAChurrasqueiraDependeDela() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID churrasqueira = criarAmbiente(painel, "CHURRASQUEIRA", null);
+    criarRequisito(churrasqueira, quadra, null);
+    UUID horarioDaQuadra = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaChurrasqueira =
+        criarHorario(painel, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+    MvcTestResult criada =
+        reservar(
+            painel,
+            TERCA,
+            item(churrasqueira, horarioDaChurrasqueira) + "," + item(quadra, horarioDaQuadra));
+
+    assertThat(cancelar(idDaReserva(criada), itensDoCancelamento(idsDosItens(criada).get(1))))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(ocupacoesAtivas(quadra)).isEqualTo(1);
+  }
+
+  @Test
+  void cancelarOSalaoLiberaOSalaoEAQuadraIncluida() {
+    Arena painel = criarArenaDoPainel();
+    UUID salao = criarAmbiente(painel, "SALAO", null);
+    criarRequisito(salao, null, "QUADRA");
+    UUID horarioDoSalao = criarHorarioDoSalao(painel, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(painel);
+    UUID horarioDaQuadra = criarHorario(painel, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    MvcTestResult criada = reservar(painel, TERCA, itemDoSalao(salao, quadra, horarioDoSalao));
+    UUID reserva = idDaReserva(criada);
+
+    assertThat(cancelar(reserva, itensDoCancelamento(idsDosItens(criada).get(0))))
+        .hasStatus(HttpStatus.NO_CONTENT);
+
+    assertThat(ocupacoesAtivas(salao)).isZero();
+    assertThat(ocupacoesAtivas(quadra)).isZero();
+    assertThat(statusDa(reserva)).isEqualTo("CANCELADA");
+    assertThat(reservar(painel, TERCA, item(quadra, horarioDaQuadra)))
+        .hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void recusaCancelarItemDeOutraReservaOuListaVazia() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID outraQuadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaOutra =
+        criarHorario(painel, outraQuadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reserva = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+    MvcTestResult outra = reservar(painel, TERCA, item(outraQuadra, horarioDaOutra));
+
+    assertThat(cancelar(reserva, itensDoCancelamento(idsDosItens(outra).get(0))))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(cancelar(reserva, "{\"itens\": []}")).hasStatus(HttpStatus.BAD_REQUEST);
+  }
+
+  @Test
+  void mensagemDaDependenciaDizOQueFalta() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID churrasqueira = criarAmbiente(arena, "CHURRASQUEIRA", null);
+    criarRequisito(churrasqueira, null, "QUADRA");
+    UUID horario = criarHorario(arena, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+
+    MvcTestResult resposta = reservar(arena, TERCA, item(churrasqueira, horario));
+
+    assertThat(resposta).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(resposta).bodyJson().extractingPath("$.detail").asString().contains("uma quadra");
+  }
+
+  @Test
+  void soAQuadraIncluidaSatisfazORequisitoDoSalao() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID quadraExigida = criarQuadra(arena);
+    UUID outraQuadra = criarQuadra(arena);
+    criarRequisito(salao, quadraExigida, null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID horarioDeManha =
+        criarHorario(arena, quadraExigida, TODOS_OS_DIAS, "10:00", "11:00", "100.00");
+
+    MvcTestResult comOutraQuadraIncluida =
+        reservar(
+            arena,
+            TERCA,
+            itemDoSalao(salao, outraQuadra, horarioDoSalao)
+                + ","
+                + item(quadraExigida, horarioDeManha));
+    MvcTestResult comAQuadraExigidaIncluida =
+        reservar(arena, TERCA, itemDoSalao(salao, quadraExigida, horarioDoSalao));
+
+    assertThat(comOutraQuadraIncluida).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(comAQuadraExigidaIncluida).hasStatus(HttpStatus.CREATED);
+  }
+
+  private MvcTestResult cancelar(UUID reservaId, String corpoJson) {
+    var requisicao = mvc.post().uri("/api/painel/reservas/" + reservaId + "/cancelar");
+    if (corpoJson != null) {
+      requisicao = requisicao.contentType(MediaType.APPLICATION_JSON).content(corpoJson);
+    }
+    return requisicao.exchange();
+  }
+
+  private static String itensDoCancelamento(UUID... itemIds) {
+    return "{\"itens\": [%s]}"
+        .formatted(Stream.of(itemIds).map(id -> "\"" + id + "\"").collect(Collectors.joining(",")));
+  }
+
+  private List<UUID> idsDosItens(MvcTestResult resposta) {
+    String corpo =
+        new String(resposta.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    List<String> ids = JsonPath.read(corpo, "$.itens[*].id");
+    return ids.stream().map(UUID::fromString).toList();
+  }
+
+  private String statusDa(UUID reservaId) {
+    return jdbcClient
+        .sql("SELECT status FROM reserva WHERE id = :id")
+        .param("id", reservaId)
+        .query(String.class)
+        .single();
+  }
+
+  private int ocupacoesAtivas(UUID ambienteId) {
+    return contar("ocupacao WHERE ativa AND ambiente_id = '" + ambienteId + "'");
+  }
+
   private MvcTestResult reservarSalaoComQuadra(
       Arena arena, UUID salao, UUID horarioDoSalao, String modalidade, LocalDate data) {
     UUID quadra = criarAmbiente(arena, "QUADRA", modalidade);
