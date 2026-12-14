@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,7 +38,7 @@ class PainelCatalogoTests {
   void alteraNomeEFusoDoEspaco() {
     MvcTestResult resposta =
         enviar(
-            "PATCH",
+            HttpMethod.PATCH,
             "/api/painel/espaco",
             """
             {"nome": "Arena Boa Vista", "fuso": "America/Boa_Vista"}\
@@ -51,7 +52,7 @@ class PainelCatalogoTests {
   void recusaFusoInexistenteComProblemDetails() {
     MvcTestResult resposta =
         enviar(
-            "PATCH",
+            HttpMethod.PATCH,
             "/api/painel/espaco",
             """
             {"fuso": "America/Inexistente"}\
@@ -66,7 +67,7 @@ class PainelCatalogoTests {
   void criaQuadraComModalidade() {
     MvcTestResult resposta =
         enviar(
-            "POST",
+            HttpMethod.POST,
             "/api/painel/ambientes",
             """
             {"nome": "Society 1", "tipo": "QUADRA", "modalidade": "SOCIETY"}\
@@ -80,7 +81,7 @@ class PainelCatalogoTests {
   void recusaQuadraSemModalidade() {
     MvcTestResult resposta =
         enviar(
-            "POST",
+            HttpMethod.POST,
             "/api/painel/ambientes",
             """
             {"nome": "Society 1", "tipo": "QUADRA"}\
@@ -93,7 +94,7 @@ class PainelCatalogoTests {
   void recusaChurrasqueiraComModalidade() {
     MvcTestResult resposta =
         enviar(
-            "POST",
+            HttpMethod.POST,
             "/api/painel/ambientes",
             """
             {"nome": "Churrasqueira 1", "tipo": "CHURRASQUEIRA", "modalidade": "SOCIETY"}\
@@ -106,7 +107,7 @@ class PainelCatalogoTests {
   void recusaPedidoSemNome() {
     MvcTestResult resposta =
         enviar(
-            "POST",
+            HttpMethod.POST,
             "/api/painel/ambientes",
             """
             {"tipo": "CHURRASQUEIRA"}\
@@ -114,6 +115,7 @@ class PainelCatalogoTests {
 
     assertThat(resposta).hasStatus(HttpStatus.BAD_REQUEST);
     assertThat(resposta).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    assertThat(resposta).bodyJson().extractingPath("$.title").isEqualTo("Pedido inválido");
   }
 
   @Test
@@ -161,7 +163,7 @@ class PainelCatalogoTests {
     assertThat(criarHorario(quadra, "[2]", "19:00", "20:00")).hasStatus(HttpStatus.CREATED);
     UUID horario = buscarHorarioAtivo(quadra);
 
-    assertThat(enviar("DELETE", "/api/painel/horarios/" + horario, null))
+    assertThat(enviar(HttpMethod.DELETE, "/api/painel/horarios/" + horario, null))
         .hasStatus(HttpStatus.NO_CONTENT);
 
     assertThat(criarHorario(quadra, "[2]", "19:00", "20:00")).hasStatus(HttpStatus.CREATED);
@@ -181,7 +183,7 @@ class PainelCatalogoTests {
 
     MvcTestResult resposta =
         enviar(
-            "POST",
+            HttpMethod.POST,
             "/api/painel/ambientes/" + quadra + "/horarios",
             """
             {"dias": [2], "inicio": "19:00", "fim": "20:00", "preco": -1}\
@@ -224,13 +226,13 @@ class PainelCatalogoTests {
         .update();
     UUID horarioDeOutroEspaco = buscarHorarioAtivo(quadraDeOutroEspaco);
 
-    assertThat(enviar("DELETE", "/api/painel/horarios/" + horarioDeOutroEspaco, null))
+    assertThat(enviar(HttpMethod.DELETE, "/api/painel/horarios/" + horarioDeOutroEspaco, null))
         .hasStatus(HttpStatus.NOT_FOUND);
   }
 
   private MvcTestResult criarHorario(UUID ambienteId, String dias, String inicio, String fim) {
     return enviar(
-        "POST",
+        HttpMethod.POST,
         "/api/painel/ambientes/" + ambienteId + "/horarios",
         """
         {"dias": %s, "inicio": "%s", "fim": "%s", "preco": 100.00}\
@@ -238,8 +240,8 @@ class PainelCatalogoTests {
             .formatted(dias, inicio, fim));
   }
 
-  private MvcTestResult enviar(String metodo, String caminho, String corpoJson) {
-    var requisicao = mvc.method(org.springframework.http.HttpMethod.valueOf(metodo)).uri(caminho);
+  private MvcTestResult enviar(HttpMethod metodo, String caminho, String corpoJson) {
+    var requisicao = mvc.method(metodo).uri(caminho);
     if (corpoJson != null) {
       requisicao = requisicao.contentType(MediaType.APPLICATION_JSON).content(corpoJson);
     }
