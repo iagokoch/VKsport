@@ -8,5 +8,6 @@ import java.util.UUID;
 /** Resposta do pedido de reserva. Os instantes saem em UTC. */
 record ReservaCriada(UUID id, BigDecimal valor, StatusDaReserva status, List<ItemCriado> itens) {
 
-  record ItemCriado(UUID ambienteId, BigDecimal valor, Instant inicio, Instant fim) {}
+  record ItemCriado(
+      UUID ambienteId, UUID quadraIncluidaId, BigDecimal valor, Instant inicio, Instant fim) {}
 }

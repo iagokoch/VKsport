@@ -15,5 +15,7 @@ record NovaReserva(
     @NotBlank String whatsapp,
     @NotEmpty @Valid List<ItemDaReserva> itens) {
 
-  record ItemDaReserva(@NotNull UUID ambienteId, @NotEmpty Set<UUID> horarioIds) {}
+  /** {@code quadraIncluidaId} é só do salão: a quadra que fica travada junto com ele. */
+  record ItemDaReserva(
+      @NotNull UUID ambienteId, @NotEmpty Set<UUID> horarioIds, UUID quadraIncluidaId) {}
 }
