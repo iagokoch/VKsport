@@ -1,11 +1,14 @@
 package br.com.vksport.espaco.interno;
 
+import br.com.vksport.espaco.AmbienteConsultado;
 import br.com.vksport.espaco.ConsultaDoCatalogo;
 import br.com.vksport.espaco.EspacoConsultado;
 import br.com.vksport.espaco.HorarioConsultado;
+import br.com.vksport.espaco.RequisitoConsultado;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -14,10 +17,18 @@ import org.springframework.stereotype.Service;
 class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
 
   private final EspacoRepository espacos;
+  private final AmbienteRepository ambientes;
+  private final AmbienteRequisitoRepository requisitos;
   private final HorarioRepository horarios;
 
-  ConsultaDoCatalogoImpl(EspacoRepository espacos, HorarioRepository horarios) {
+  ConsultaDoCatalogoImpl(
+      EspacoRepository espacos,
+      AmbienteRepository ambientes,
+      AmbienteRequisitoRepository requisitos,
+      HorarioRepository horarios) {
     this.espacos = espacos;
+    this.ambientes = ambientes;
+    this.requisitos = requisitos;
     this.horarios = horarios;
   }
 
@@ -26,6 +37,22 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
     return espacos
         .findBySlug(slug)
         .map(espaco -> new EspacoConsultado(espaco.getId(), ZoneId.of(espaco.getFuso())));
+  }
+
+  @Override
+  public Optional<AmbienteConsultado> buscarAmbiente(UUID espacoId, UUID ambienteId) {
+    return ambientes
+        .findByIdAndEspacoId(ambienteId, espacoId)
+        .map(ambiente ->
+            new AmbienteConsultado(
+                ambiente.getId(),
+                ambiente.getTipo(),
+                ambiente.getModalidade(),
+                requisitos.findByAmbienteId(ambiente.getId()).stream()
+                    .map(requisito ->
+                        new RequisitoConsultado(
+                            requisito.getRequerAmbienteId(), requisito.getRequerTipo()))
+                    .toList()));
   }
 
   @Override
@@ -40,7 +67,8 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
                 List.of(horario.getDias()),
                 horario.getInicio(),
                 horario.getFim(),
-                horario.getPreco()))
+                horario.getPreco(),
+                Map.copyOf(horario.getPrecosPorModalidade())))
         .toList();
   }
 }

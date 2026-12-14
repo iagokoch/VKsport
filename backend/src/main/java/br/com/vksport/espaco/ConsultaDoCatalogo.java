@@ -10,6 +10,8 @@ public interface ConsultaDoCatalogo {
 
   Optional<EspacoConsultado> buscarEspaco(String slug);
 
+  Optional<AmbienteConsultado> buscarAmbiente(UUID espacoId, UUID ambienteId);
+
   /** Só devolve Horários ativos do Ambiente informado, no Espaço informado. */
   List<HorarioConsultado> buscarHorariosAtivos(
       UUID espacoId, UUID ambienteId, Collection<UUID> horarioIds);

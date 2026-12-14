@@ -1,5 +1,6 @@
 package br.com.vksport.espaco.interno;
 
+import br.com.vksport.espaco.TipoDeAmbiente;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
