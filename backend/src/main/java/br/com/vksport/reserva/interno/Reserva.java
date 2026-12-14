@@ -1,0 +1,72 @@
+package br.com.vksport.reserva.interno;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.hibernate.annotations.UuidGenerator;
+
+@Entity
+class Reserva {
+
+  @Id
+  @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
+  private UUID id;
+
+  private UUID espacoId;
+  private LocalDate data;
+  private String nome;
+  private String whatsapp;
+  private BigDecimal valor;
+
+  @Enumerated(EnumType.STRING)
+  private StatusDaReserva status = StatusDaReserva.AGUARDANDO_PAGAMENTO;
+
+  @OneToMany(cascade = CascadeType.ALL)
+  @JoinColumn(name = "reserva_id", nullable = false)
+  private List<ReservaAmbiente> itens;
+
+  protected Reserva() {}
+
+  Reserva(
+      UUID espacoId,
+      LocalDate data,
+      String nome,
+      String whatsapp,
+      BigDecimal valor,
+      List<ReservaAmbiente> itens) {
+    this.espacoId = espacoId;
+    this.data = data;
+    this.nome = nome;
+    this.whatsapp = whatsapp;
+    this.valor = valor;
+    this.itens = itens;
+  }
+
+  UUID getId() {
+    return id;
+  }
+
+  BigDecimal getValor() {
+    return valor;
+  }
+
+  StatusDaReserva getStatus() {
+    return status;
+  }
+
+  List<ReservaAmbiente> getItens() {
+    return itens;
+  }
+
+  void aprovar() {
+    this.status = StatusDaReserva.PAGA;
+  }
+}
