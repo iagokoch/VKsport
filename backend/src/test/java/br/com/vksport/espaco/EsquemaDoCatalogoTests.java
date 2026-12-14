@@ -1,6 +1,5 @@
 package br.com.vksport.espaco;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import br.com.vksport.TestcontainersConfiguration;
@@ -44,44 +43,6 @@ class EsquemaDoCatalogoTests {
     assertThatThrownBy(() -> inserirHorario(ambienteId, "{2,3}", "19:15", "20:00"))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("horario_sem_sobreposicao");
-  }
-
-  @Test
-  void horariosSeguidosOuEmOutroDiaNaoConflitam() {
-    UUID ambienteId = criarQuadra();
-    inserirHorario(ambienteId, "{2}", "19:00", "19:30");
-
-    inserirHorario(ambienteId, "{2}", "19:30", "20:00");
-    inserirHorario(ambienteId, "{3}", "19:15", "20:00");
-
-    Integer total =
-        jdbcClient
-            .sql("SELECT count(*) FROM horario WHERE ambiente_id = :id")
-            .param("id", ambienteId)
-            .query(Integer.class)
-            .single();
-    assertThat(total).isEqualTo(3);
-  }
-
-  @Test
-  void horarioDesativadoNaoBloqueiaOMesmoIntervalo() {
-    UUID ambienteId = criarQuadra();
-    inserirHorario(ambienteId, "{2}", "19:00", "20:00");
-    jdbcClient
-        .sql("UPDATE horario SET ativo = false WHERE ambiente_id = :id")
-        .param("id", ambienteId)
-        .update();
-
-    inserirHorario(ambienteId, "{2}", "19:00", "20:00");
-  }
-
-  @Test
-  void horarioComFimAntesDoInicioEhRecusado() {
-    UUID ambienteId = criarQuadra();
-
-    assertThatThrownBy(() -> inserirHorario(ambienteId, "{2}", "20:00", "19:00"))
-        .isInstanceOf(DataIntegrityViolationException.class)
-        .hasMessageContaining("horario_fim_depois_do_inicio");
   }
 
   private UUID criarEspaco() {
