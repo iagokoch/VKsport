@@ -1,0 +1,26 @@
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+application-local.*
+
+# Documentos de negócio: vivem em repositório privado separado
+docs/
+
+# Ferramentas e editores
+.claude/settings.local.json
+.serena/
+.idea/
+.vscode/
+
+# Build e dependências
+target/
+node_modules/
+dist/
+build/
+
+# Lixo
+*.log
+.DS_Store
