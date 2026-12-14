@@ -45,6 +45,40 @@ class EsquemaDoCatalogoTests {
         .hasMessageContaining("horario_sem_sobreposicao");
   }
 
+  @Test
+  void requisitoSemAlvoUnicoOuParaSiMesmoEhRecusadoPeloBanco() {
+    UUID quadra = criarQuadra();
+    UUID churrasqueira = inserirAmbiente(espacoDe(quadra), "CHURRASQUEIRA", null);
+
+    assertThatThrownBy(() -> inserirRequisito(churrasqueira, quadra, "QUADRA"))
+        .hasMessageContaining("requisito_um_so_alvo");
+    assertThatThrownBy(() -> inserirRequisito(churrasqueira, null, null))
+        .hasMessageContaining("requisito_um_so_alvo");
+    assertThatThrownBy(() -> inserirRequisito(quadra, quadra, null))
+        .hasMessageContaining("requisito_nao_exige_a_si_mesmo");
+  }
+
+  private UUID espacoDe(UUID ambienteId) {
+    return jdbcClient
+        .sql("SELECT espaco_id FROM ambiente WHERE id = :id")
+        .param("id", ambienteId)
+        .query(UUID.class)
+        .single();
+  }
+
+  private void inserirRequisito(UUID ambienteId, UUID requerAmbienteId, String requerTipo) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO ambiente_requisito (ambiente_id, requer_ambiente_id, requer_tipo)
+            VALUES (:ambienteId, :requerAmbienteId, :requerTipo)
+            """)
+        .param("ambienteId", ambienteId)
+        .param("requerAmbienteId", requerAmbienteId)
+        .param("requerTipo", requerTipo)
+        .update();
+  }
+
   private UUID criarEspaco() {
     return jdbcClient
         .sql(
