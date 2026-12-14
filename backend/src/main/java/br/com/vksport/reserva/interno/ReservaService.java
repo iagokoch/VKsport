@@ -5,6 +5,7 @@ import br.com.vksport.espaco.AmbienteConsultado;
 import br.com.vksport.espaco.ConsultaDoCatalogo;
 import br.com.vksport.espaco.EspacoConsultado;
 import br.com.vksport.espaco.HorarioConsultado;
+import br.com.vksport.espaco.RequisitoConsultado;
 import br.com.vksport.espaco.TipoDeAmbiente;
 import br.com.vksport.reserva.interno.NovaReserva.ItemDaReserva;
 import br.com.vksport.reserva.interno.ReservaCriada.ItemCriado;
@@ -15,7 +16,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -51,7 +55,7 @@ class ReservaService {
             .buscarEspaco(slug)
             .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
     List<AmbienteConsultado> ambientes =
-        nova.itens().stream().map(item -> buscarAmbiente(espaco, item.ambienteId())).toList();
+        nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
     List<ItemCriado> criados = new ArrayList<>();
     List<ReservaAmbiente> itens = new ArrayList<>();
     for (int i = 0; i < nova.itens().size(); i++) {
@@ -69,7 +73,11 @@ class ReservaService {
         reservas.saveAndFlush(
             new Reserva(espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, itens));
     registrarOcupacoes(espaco.id(), reserva, criados);
-    return new ReservaCriada(reserva.getId(), valor, reserva.getStatus(), criados);
+    List<ItemCriado> comIds =
+        IntStream.range(0, criados.size())
+            .mapToObj(i -> criados.get(i).comId(reserva.getItens().get(i).getId()))
+            .toList();
+    return new ReservaCriada(reserva.getId(), valor, reserva.getStatus(), comIds);
   }
 
   @Transactional
@@ -84,9 +92,53 @@ class ReservaService {
     reserva.aprovar();
   }
 
-  private AmbienteConsultado buscarAmbiente(EspacoConsultado espaco, UUID ambienteId) {
+  /**
+   * Sem {@code itensDoCancelamento}, cancela a reserva inteira; com ele, só esses itens. Os que
+   * sobram precisam continuar atendendo às dependências.
+   */
+  @Transactional
+  void cancelar(UUID espacoId, UUID reservaId, Set<UUID> itensDoCancelamento) {
+    Reserva reserva =
+        reservas
+            .findByIdAndEspacoId(reservaId, espacoId)
+            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    if (reserva.getStatus() == StatusDaReserva.CANCELADA) {
+      throw ErroDeNegocio.regraViolada("Essa reserva já foi cancelada.");
+    }
+    List<ReservaAmbiente> ativos =
+        reserva.getItens().stream().filter(ReservaAmbiente::isAtivo).toList();
+    List<ReservaAmbiente> cancelados =
+        itensDoCancelamento == null
+            ? ativos
+            : ativos.stream().filter(item -> itensDoCancelamento.contains(item.getId())).toList();
+    if (itensDoCancelamento != null && cancelados.size() != itensDoCancelamento.size()) {
+      throw ErroDeNegocio.regraViolada(
+          "Algum item não pertence a essa reserva ou já foi cancelado.");
+    }
+    List<ReservaAmbiente> restantes =
+        ativos.stream().filter(item -> !cancelados.contains(item)).toList();
+    exigirDependenciasDosRestantes(espacoId, restantes);
+    cancelados.forEach(ReservaAmbiente::cancelar);
+    ocupacoes.desativarDosItens(cancelados.stream().map(ReservaAmbiente::getId).toList());
+    if (restantes.isEmpty()) {
+      reserva.cancelar();
+    }
+  }
+
+  /**
+   * O salão depende da própria quadra incluída, que sai junto com ele; os demais, de outros itens.
+   */
+  private void exigirDependenciasDosRestantes(UUID espacoId, List<ReservaAmbiente> restantes) {
+    List<AmbienteConsultado> ambientes =
+        restantes.stream().map(item -> buscarAmbiente(espacoId, item.getAmbienteId())).toList();
+    ambientes.stream()
+        .filter(ambiente -> ambiente.tipo() != TipoDeAmbiente.SALAO)
+        .forEach(ambiente -> exigirDependencias(ambiente, null, ambientes));
+  }
+
+  private AmbienteConsultado buscarAmbiente(UUID espacoId, UUID ambienteId) {
     return catalogo
-        .buscarAmbiente(espaco.id(), ambienteId)
+        .buscarAmbiente(espacoId, ambienteId)
         .orElseThrow(() -> ErroDeNegocio.regraViolada("Ambiente inexistente nesse Espaço."));
   }
 
@@ -101,7 +153,7 @@ class ReservaService {
     if (!ehSalao) {
       return null;
     }
-    AmbienteConsultado quadra = buscarAmbiente(espaco, item.quadraIncluidaId());
+    AmbienteConsultado quadra = buscarAmbiente(espaco.id(), item.quadraIncluidaId());
     if (quadra.tipo() != TipoDeAmbiente.QUADRA) {
       throw ErroDeNegocio.regraViolada("A quadra incluída precisa ser uma quadra.");
     }
@@ -109,7 +161,7 @@ class ReservaService {
   }
 
   /**
-   * Quem satisfaz o requisito é outro item da mesma reserva ou a quadra incluída do próprio item.
+   * Satisfaz o requisito: a quadra incluída, se o item for um salão; senão, outro item da reserva.
    */
   private void exigirDependencias(
       AmbienteConsultado ambiente, AmbienteConsultado incluida, List<AmbienteConsultado> todos) {
@@ -117,15 +169,19 @@ class ReservaService {
       return;
     }
     boolean atendido =
-        Stream.concat(
-                todos.stream().filter(outro -> !outro.id().equals(ambiente.id())),
-                Stream.ofNullable(incluida))
+        (incluida != null
+                ? Stream.of(incluida)
+                : todos.stream().filter(outro -> !outro.id().equals(ambiente.id())))
             .anyMatch(candidato ->
                 ambiente.requisitos().stream()
                     .anyMatch(requisito -> requisito.atendidoPor(candidato)));
     if (!atendido) {
+      String exigido =
+          ambiente.requisitos().stream()
+              .map(RequisitoConsultado::descricao)
+              .collect(Collectors.joining(" ou "));
       throw ErroDeNegocio.regraViolada(
-          "Esse Ambiente só pode ser reservado junto com o Ambiente que ele exige.");
+          "Esse Ambiente só pode ser reservado junto com " + exigido + ".");
     }
   }
 
@@ -157,7 +213,7 @@ class ReservaService {
             .map(horario -> preco(horario, incluida))
             .reduce(BigDecimal.ZERO, BigDecimal::add);
     return new ItemCriado(
-        item.ambienteId(), incluida == null ? null : incluida.id(), valor, inicio, fim);
+        null, item.ambienteId(), incluida == null ? null : incluida.id(), valor, inicio, fim);
   }
 
   /**

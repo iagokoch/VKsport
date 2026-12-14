@@ -1,6 +1,8 @@
 package br.com.vksport.reserva.interno;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -27,6 +29,17 @@ class ReservaController {
   ReservaCriada criar(@PathVariable String slug, @Valid @RequestBody NovaReserva pedido) {
     return reservas.criar(slug, pedido);
   }
+
+  /** Sem corpo, cancela a reserva inteira; com {@code itens}, só esses itens. */
+  @PostMapping("/api/painel/reservas/{reservaId}/cancelar")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void cancelar(
+      @PathVariable UUID reservaId,
+      @Valid @RequestBody(required = false) CancelamentoParcial pedido) {
+    reservas.cancelar(espacoDoPainel, reservaId, pedido == null ? null : pedido.itens());
+  }
+
+  record CancelamentoParcial(@NotEmpty Set<UUID> itens) {}
 
   /** Enquanto não há pagamento, o dono ou funcionário confirma a reserva à mão. */
   @PostMapping("/api/painel/reservas/{reservaId}/aprovar")

@@ -42,4 +42,16 @@ class ReservaAmbiente {
   UUID getId() {
     return id;
   }
+
+  UUID getAmbienteId() {
+    return ambienteId;
+  }
+
+  boolean isAtivo() {
+    return ativo;
+  }
+
+  void cancelar() {
+    this.ativo = false;
+  }
 }

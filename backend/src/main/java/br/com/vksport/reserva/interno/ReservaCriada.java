@@ -9,5 +9,15 @@ import java.util.UUID;
 record ReservaCriada(UUID id, BigDecimal valor, StatusDaReserva status, List<ItemCriado> itens) {
 
   record ItemCriado(
-      UUID ambienteId, UUID quadraIncluidaId, BigDecimal valor, Instant inicio, Instant fim) {}
+      UUID id,
+      UUID ambienteId,
+      UUID quadraIncluidaId,
+      BigDecimal valor,
+      Instant inicio,
+      Instant fim) {
+
+    ItemCriado comId(UUID idDoItem) {
+      return new ItemCriado(idDoItem, ambienteId, quadraIncluidaId, valor, inicio, fim);
+    }
+  }
 }
