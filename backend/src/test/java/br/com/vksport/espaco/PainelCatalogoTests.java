@@ -230,6 +230,119 @@ class PainelCatalogoTests {
         .hasStatus(HttpStatus.NOT_FOUND);
   }
 
+  @Test
+  void cadastraRequisitoDaChurrasqueiraComUmaQuadraEspecifica() {
+    UUID quadra = inserirQuadra(espacoDoPainel);
+    UUID churrasqueira = inserirAmbiente(espacoDoPainel, "CHURRASQUEIRA", null);
+
+    MvcTestResult resposta =
+        criarRequisito(churrasqueira, "{\"requerAmbienteId\": \"%s\"}".formatted(quadra));
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.requerAmbienteId")
+        .isEqualTo(quadra.toString());
+  }
+
+  @Test
+  void cadastraRequisitoDoSalaoPorTipoDeAmbiente() {
+    UUID salao = inserirAmbiente(espacoDoPainel, "SALAO", null);
+
+    MvcTestResult resposta = criarRequisito(salao, "{\"requerTipo\": \"QUADRA\"}");
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(resposta).bodyJson().extractingPath("$.requerTipo").isEqualTo("QUADRA");
+  }
+
+  @Test
+  void recusaRequisitoComAmbienteDeOutroEspaco() {
+    UUID outroEspaco = UUID.randomUUID();
+    inserirEspaco(outroEspaco, "arena-" + outroEspaco, "America/Boa_Vista");
+    UUID quadraDeOutroEspaco = inserirQuadra(outroEspaco);
+    UUID churrasqueira = inserirAmbiente(espacoDoPainel, "CHURRASQUEIRA", null);
+
+    assertThat(
+            criarRequisito(
+                churrasqueira, "{\"requerAmbienteId\": \"%s\"}".formatted(quadraDeOutroEspaco)))
+        .hasStatus(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void recusaRequisitoQueExigeOProprioAmbiente() {
+    UUID quadra = inserirQuadra(espacoDoPainel);
+
+    assertThat(criarRequisito(quadra, "{\"requerAmbienteId\": \"%s\"}".formatted(quadra)))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void recusaRequisitoSemAlvoOuComDoisAlvos() {
+    UUID quadra = inserirQuadra(espacoDoPainel);
+    UUID churrasqueira = inserirAmbiente(espacoDoPainel, "CHURRASQUEIRA", null);
+
+    assertThat(criarRequisito(churrasqueira, "{}")).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(
+            criarRequisito(
+                churrasqueira,
+                "{\"requerAmbienteId\": \"%s\", \"requerTipo\": \"QUADRA\"}".formatted(quadra)))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void criaHorarioDoSalaoComPrecoPorModalidade() {
+    UUID salao = inserirAmbiente(espacoDoPainel, "SALAO", null);
+
+    MvcTestResult resposta =
+        criarHorarioComPrecos(
+            salao,
+            "\"precosPorModalidade\": {\"SOCIETY\": 400, \"FUTSAL\": 380, \"FUTEVOLEI\": 350}");
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(resposta).bodyJson().extractingPath("$.precosPorModalidade.FUTSAL").isEqualTo(380);
+    Integer linhas =
+        jdbcClient
+            .sql("SELECT count(*) FROM horario_preco_modalidade WHERE horario_id = :id")
+            .param("id", buscarHorarioAtivo(salao))
+            .query(Integer.class)
+            .single();
+    assertThat(linhas).isEqualTo(3);
+  }
+
+  @Test
+  void recusaHorarioDoSalaoSemPrecoPorModalidadeCompleto() {
+    UUID salao = inserirAmbiente(espacoDoPainel, "SALAO", null);
+
+    assertThat(criarHorarioComPrecos(salao, "\"preco\": 400"))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(criarHorarioComPrecos(salao, "\"preco\": null"))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(criarHorarioComPrecos(salao, "\"precosPorModalidade\": {\"SOCIETY\": 400}"))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void recusaHorarioDeQuadraSemPrecoOuComPrecoPorModalidade() {
+    UUID quadra = inserirQuadra(espacoDoPainel);
+
+    assertThat(criarHorarioComPrecos(quadra, "\"preco\": null"))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(criarHorarioComPrecos(quadra, "\"precosPorModalidade\": {\"SOCIETY\": 100}"))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  private MvcTestResult criarRequisito(UUID ambienteId, String corpoJson) {
+    return enviar(
+        HttpMethod.POST, "/api/painel/ambientes/" + ambienteId + "/requisitos", corpoJson);
+  }
+
+  private MvcTestResult criarHorarioComPrecos(UUID ambienteId, String camposDePreco) {
+    return enviar(
+        HttpMethod.POST,
+        "/api/painel/ambientes/" + ambienteId + "/horarios",
+        "{\"dias\": [6], \"inicio\": \"14:00\", \"fim\": \"22:00\", %s}".formatted(camposDePreco));
+  }
+
   private MvcTestResult criarHorario(UUID ambienteId, String dias, String inicio, String fim) {
     return enviar(
         HttpMethod.POST,
@@ -262,13 +375,19 @@ class PainelCatalogoTests {
   }
 
   private UUID inserirQuadra(UUID espacoId) {
+    return inserirAmbiente(espacoId, "QUADRA", "SOCIETY");
+  }
+
+  private UUID inserirAmbiente(UUID espacoId, String tipo, String modalidade) {
     return jdbcClient
         .sql(
             """
             INSERT INTO ambiente (espaco_id, nome, tipo, modalidade)
-            VALUES (:espacoId, 'Society 1', 'QUADRA', 'SOCIETY') RETURNING id
+            VALUES (:espacoId, 'Ambiente', :tipo, :modalidade) RETURNING id
             """)
         .param("espacoId", espacoId)
+        .param("tipo", tipo)
+        .param("modalidade", modalidade)
         .query(UUID.class)
         .single();
   }
