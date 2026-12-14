@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -50,22 +51,30 @@ class PainelCatalogoController {
   @PostMapping("/ambientes/{ambienteId}/horarios")
   @ResponseStatus(HttpStatus.CREATED)
   HorarioResposta criarHorario(
-      @PathVariable UUID ambienteId, @Valid @RequestBody CriarHorarioPedido pedido) {
-    Horario horario =
-        catalogo.criarHorario(
-            espacoDoPainel,
-            ambienteId,
-            pedido.dias(),
-            pedido.inicio(),
-            pedido.fim(),
-            pedido.preco());
+      @PathVariable UUID ambienteId, @Valid @RequestBody NovoHorario pedido) {
+    Horario horario = catalogo.criarHorario(espacoDoPainel, ambienteId, pedido);
     return new HorarioResposta(
         horario.getId(),
         horario.getAmbienteId(),
         List.of(horario.getDias()),
         horario.getInicio(),
         horario.getFim(),
-        horario.getPreco());
+        horario.getPreco(),
+        horario.getPrecosPorModalidade());
+  }
+
+  @PostMapping("/ambientes/{ambienteId}/requisitos")
+  @ResponseStatus(HttpStatus.CREATED)
+  RequisitoResposta criarRequisito(
+      @PathVariable UUID ambienteId, @RequestBody CriarRequisitoPedido pedido) {
+    AmbienteRequisito requisito =
+        catalogo.criarRequisito(
+            espacoDoPainel, ambienteId, pedido.requerAmbienteId(), pedido.requerTipo());
+    return new RequisitoResposta(
+        requisito.getId(),
+        requisito.getAmbienteId(),
+        requisito.getRequerAmbienteId(),
+        requisito.getRequerTipo());
   }
 
   @DeleteMapping("/horarios/{horarioId}")
@@ -79,11 +88,7 @@ class PainelCatalogoController {
   record CriarAmbientePedido(
       @NotBlank String nome, @NotNull TipoDeAmbiente tipo, Modalidade modalidade) {}
 
-  record CriarHorarioPedido(
-      @NotNull List<Integer> dias,
-      @NotNull LocalTime inicio,
-      @NotNull LocalTime fim,
-      @NotNull BigDecimal preco) {}
+  record CriarRequisitoPedido(UUID requerAmbienteId, TipoDeAmbiente requerTipo) {}
 
   record EspacoResposta(UUID id, String nome, String slug, String fuso) {}
 
@@ -95,5 +100,9 @@ class PainelCatalogoController {
       List<Integer> dias,
       LocalTime inicio,
       LocalTime fim,
-      BigDecimal preco) {}
+      BigDecimal preco,
+      Map<Modalidade, BigDecimal> precosPorModalidade) {}
+
+  record RequisitoResposta(
+      UUID id, UUID ambienteId, UUID requerAmbienteId, TipoDeAmbiente requerTipo) {}
 }
