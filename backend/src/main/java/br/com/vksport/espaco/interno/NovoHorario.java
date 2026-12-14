@@ -1,5 +1,6 @@
 package br.com.vksport.espaco.interno;
 
+import br.com.vksport.espaco.Modalidade;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalTime;

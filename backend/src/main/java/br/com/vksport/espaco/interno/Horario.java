@@ -1,5 +1,6 @@
 package br.com.vksport.espaco.interno;
 
+import br.com.vksport.espaco.Modalidade;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;

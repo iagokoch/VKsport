@@ -1,6 +1,8 @@
 package br.com.vksport.espaco.interno;
 
 import br.com.vksport.compartilhado.ErroDeNegocio;
+import br.com.vksport.espaco.Modalidade;
+import br.com.vksport.espaco.TipoDeAmbiente;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.ZoneId;

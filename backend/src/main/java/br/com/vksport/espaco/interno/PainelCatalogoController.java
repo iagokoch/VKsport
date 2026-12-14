@@ -1,5 +1,7 @@
 package br.com.vksport.espaco.interno;
 
+import br.com.vksport.espaco.Modalidade;
+import br.com.vksport.espaco.TipoDeAmbiente;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
