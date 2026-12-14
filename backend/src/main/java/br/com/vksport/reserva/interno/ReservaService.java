@@ -1,9 +1,11 @@
 package br.com.vksport.reserva.interno;
 
 import br.com.vksport.compartilhado.ErroDeNegocio;
+import br.com.vksport.espaco.AmbienteConsultado;
 import br.com.vksport.espaco.ConsultaDoCatalogo;
 import br.com.vksport.espaco.EspacoConsultado;
 import br.com.vksport.espaco.HorarioConsultado;
+import br.com.vksport.espaco.TipoDeAmbiente;
 import br.com.vksport.reserva.interno.NovaReserva.ItemDaReserva;
 import br.com.vksport.reserva.interno.ReservaCriada.ItemCriado;
 import java.math.BigDecimal;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -47,10 +50,16 @@ class ReservaService {
         catalogo
             .buscarEspaco(slug)
             .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
+    List<AmbienteConsultado> ambientes =
+        nova.itens().stream().map(item -> buscarAmbiente(espaco, item.ambienteId())).toList();
     List<ItemCriado> criados = new ArrayList<>();
     List<ReservaAmbiente> itens = new ArrayList<>();
-    for (ItemDaReserva item : nova.itens()) {
-      ItemCriado criado = validarItem(espaco, nova.data(), item);
+    for (int i = 0; i < nova.itens().size(); i++) {
+      ItemDaReserva item = nova.itens().get(i);
+      AmbienteConsultado ambiente = ambientes.get(i);
+      AmbienteConsultado incluida = buscarQuadraIncluida(espaco, item, ambiente);
+      exigirDependencias(ambiente, incluida, ambientes);
+      ItemCriado criado = validarItem(espaco, nova.data(), item, incluida);
       criados.add(criado);
       itens.add(new ReservaAmbiente(criado.ambienteId(), criado.valor(), item.horarioIds()));
     }
@@ -75,7 +84,53 @@ class ReservaService {
     reserva.aprovar();
   }
 
-  private ItemCriado validarItem(EspacoConsultado espaco, LocalDate data, ItemDaReserva item) {
+  private AmbienteConsultado buscarAmbiente(EspacoConsultado espaco, UUID ambienteId) {
+    return catalogo
+        .buscarAmbiente(espaco.id(), ambienteId)
+        .orElseThrow(() -> ErroDeNegocio.regraViolada("Ambiente inexistente nesse Espaço."));
+  }
+
+  /** O salão traz a quadra que fica travada junto com ele; os demais Ambientes não. */
+  private AmbienteConsultado buscarQuadraIncluida(
+      EspacoConsultado espaco, ItemDaReserva item, AmbienteConsultado ambiente) {
+    boolean ehSalao = ambiente.tipo() == TipoDeAmbiente.SALAO;
+    if (ehSalao != (item.quadraIncluidaId() != null)) {
+      throw ErroDeNegocio.regraViolada(
+          ehSalao ? "O salão precisa de uma quadra incluída." : "Só o salão inclui uma quadra.");
+    }
+    if (!ehSalao) {
+      return null;
+    }
+    AmbienteConsultado quadra = buscarAmbiente(espaco, item.quadraIncluidaId());
+    if (quadra.tipo() != TipoDeAmbiente.QUADRA) {
+      throw ErroDeNegocio.regraViolada("A quadra incluída precisa ser uma quadra.");
+    }
+    return quadra;
+  }
+
+  /**
+   * Quem satisfaz o requisito é outro item da mesma reserva ou a quadra incluída do próprio item.
+   */
+  private void exigirDependencias(
+      AmbienteConsultado ambiente, AmbienteConsultado incluida, List<AmbienteConsultado> todos) {
+    if (ambiente.requisitos().isEmpty()) {
+      return;
+    }
+    boolean atendido =
+        Stream.concat(
+                todos.stream().filter(outro -> !outro.id().equals(ambiente.id())),
+                Stream.ofNullable(incluida))
+            .anyMatch(candidato ->
+                ambiente.requisitos().stream()
+                    .anyMatch(requisito -> requisito.atendidoPor(candidato)));
+    if (!atendido) {
+      throw ErroDeNegocio.regraViolada(
+          "Esse Ambiente só pode ser reservado junto com o Ambiente que ele exige.");
+    }
+  }
+
+  private ItemCriado validarItem(
+      EspacoConsultado espaco, LocalDate data, ItemDaReserva item, AmbienteConsultado incluida) {
     List<HorarioConsultado> horarios =
         catalogo.buscarHorariosAtivos(espaco.id(), item.ambienteId(), item.horarioIds()).stream()
             .sorted(Comparator.comparing(HorarioConsultado::inicio))
@@ -92,17 +147,31 @@ class ReservaService {
         throw ErroDeNegocio.regraViolada("Os Horários de um Ambiente precisam ser seguidos.");
       }
     }
-    if (horarios.stream().anyMatch(horario -> horario.preco() == null)) {
-      throw ErroDeNegocio.regraViolada("O preço desse Horário depende da quadra escolhida.");
-    }
     Instant inicio = data.atTime(horarios.getFirst().inicio()).atZone(espaco.fuso()).toInstant();
     Instant fim = data.atTime(horarios.getLast().fim()).atZone(espaco.fuso()).toInstant();
     if (inicio.isBefore(relogio.instant())) {
       throw ErroDeNegocio.regraViolada("Não é possível reservar um horário que já passou.");
     }
     BigDecimal valor =
-        horarios.stream().map(HorarioConsultado::preco).reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new ItemCriado(item.ambienteId(), valor, inicio, fim);
+        horarios.stream()
+            .map(horario -> preco(horario, incluida))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new ItemCriado(
+        item.ambienteId(), incluida == null ? null : incluida.id(), valor, inicio, fim);
+  }
+
+  /**
+   * O salão cobra o preço fechado da modalidade da quadra incluída; os demais, o preço do Horário.
+   */
+  private BigDecimal preco(HorarioConsultado horario, AmbienteConsultado incluida) {
+    BigDecimal preco =
+        incluida == null
+            ? horario.preco()
+            : horario.precosPorModalidade().get(incluida.modalidade());
+    if (preco == null) {
+      throw ErroDeNegocio.regraViolada("Esse Horário não tem preço cadastrado para esta reserva.");
+    }
+    return preco;
   }
 
   /** O banco recusa a sobreposição; aqui só traduzimos a recusa, sem consultar antes. */
@@ -112,6 +181,11 @@ class ReservaService {
       ItemCriado criado = criados.get(i);
       UUID itemId = reserva.getItens().get(i).getId();
       novas.add(new Ocupacao(espacoId, criado.ambienteId(), itemId, criado.inicio(), criado.fim()));
+      if (criado.quadraIncluidaId() != null) {
+        novas.add(
+            new Ocupacao(
+                espacoId, criado.quadraIncluidaId(), itemId, criado.inicio(), criado.fim()));
+      }
     }
     try {
       ocupacoes.saveAllAndFlush(novas);

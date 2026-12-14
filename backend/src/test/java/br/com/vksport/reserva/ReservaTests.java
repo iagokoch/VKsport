@@ -3,7 +3,9 @@ package br.com.vksport.reserva;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.vksport.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
@@ -239,6 +241,161 @@ class ReservaTests {
     assertThat(aprovar(reservaDaOutra)).hasStatus(HttpStatus.NOT_FOUND);
   }
 
+  @Test
+  void slugInexistenteDa404() {
+    Arena inexistente = new Arena(UUID.randomUUID(), "nao-existe-" + UUID.randomUUID());
+    UUID horario = UUID.randomUUID();
+
+    assertThat(reservar(inexistente, TERCA, item(UUID.randomUUID(), horario)))
+        .hasStatus(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void churrasqueiraExigeAQuadraEquivalenteNaMesmaReserva() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID outraQuadra = criarQuadra(arena);
+    UUID churrasqueira = criarAmbiente(arena, "CHURRASQUEIRA", null);
+    criarRequisito(churrasqueira, quadra, null);
+    UUID horarioDaChurrasqueira =
+        criarHorario(arena, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+    UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaOutra =
+        criarHorario(arena, outraQuadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    MvcTestResult semQuadra = reservar(arena, TERCA, item(churrasqueira, horarioDaChurrasqueira));
+    MvcTestResult comOutraQuadra =
+        reservar(
+            arena,
+            TERCA,
+            item(churrasqueira, horarioDaChurrasqueira) + "," + item(outraQuadra, horarioDaOutra));
+    MvcTestResult comAEquivalente =
+        reservar(
+            arena,
+            TERCA,
+            item(churrasqueira, horarioDaChurrasqueira) + "," + item(quadra, horarioDaQuadra));
+
+    assertThat(semQuadra).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(comOutraQuadra).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(comAEquivalente).hasStatus(HttpStatus.CREATED);
+    assertThat(comAEquivalente).bodyJson().extractingPath("$.valor").isEqualTo(350.0);
+  }
+
+  @Test
+  void salaoComQuadraLivreOcupaAsDuasEOutraQuadraContinuaLivre() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    criarRequisito(salao, null, "QUADRA");
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+    UUID outraQuadra = criarQuadra(arena);
+    UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    UUID horarioDaOutra =
+        criarHorario(arena, outraQuadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+
+    MvcTestResult salaoComQuadra =
+        reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao));
+
+    assertThat(salaoComQuadra).hasStatus(HttpStatus.CREATED);
+    assertThat(salaoComQuadra)
+        .bodyJson()
+        .extractingPath("$.itens[0].quadraIncluidaId")
+        .isEqualTo(quadra.toString());
+    assertThat(reservar(arena, TERCA, item(quadra, horarioDaQuadra)))
+        .hasStatus(HttpStatus.CONFLICT);
+    assertThat(reservar(arena, TERCA, item(outraQuadra, horarioDaOutra)))
+        .hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void salaoExigeQuadraIncluidaEOutrosAmbientesNaoAceitam() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+    UUID churrasqueira = criarAmbiente(arena, "CHURRASQUEIRA", null);
+    UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+
+    assertThat(reservar(arena, TERCA, item(salao, horarioDoSalao)))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(reservar(arena, TERCA, itemDoSalao(quadra, quadra, horarioDaQuadra)))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(reservar(arena, TERCA, itemDoSalao(salao, churrasqueira, horarioDoSalao)))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void quadraReservadaDentroDoIntervaloDoSalaoDa409ESemGravarNada() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+    UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    assertThat(reservar(arena, TERCA, item(quadra, horarioDaQuadra))).hasStatus(HttpStatus.CREATED);
+
+    MvcTestResult resposta = reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao));
+
+    assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + salao + "'")).isZero();
+  }
+
+  @Test
+  void quadraReservadaForaDoIntervaloDoSalaoNaoImpede() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+    UUID horarioDeManha = criarHorario(arena, quadra, TODOS_OS_DIAS, "10:00", "11:00", "100.00");
+    assertThat(reservar(arena, TERCA, item(quadra, horarioDeManha))).hasStatus(HttpStatus.CREATED);
+
+    assertThat(reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao)))
+        .hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void ocupacaoInativaDaQuadraNaoImpedeOSalao() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+    UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    assertThat(reservar(arena, TERCA, item(quadra, horarioDaQuadra))).hasStatus(HttpStatus.CREATED);
+    jdbcClient
+        .sql("UPDATE ocupacao SET ativa = false WHERE ambiente_id = :id")
+        .param("id", quadra)
+        .update();
+
+    assertThat(reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao)))
+        .hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void salaoCobraOPrecoDaModalidadeDaQuadraIncluida() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+
+    assertThat(reservarSalaoComQuadra(arena, salao, horarioDoSalao, "SOCIETY", TERCA))
+        .bodyJson()
+        .extractingPath("$.valor")
+        .isEqualTo(400.0);
+    assertThat(reservarSalaoComQuadra(arena, salao, horarioDoSalao, "FUTSAL", TERCA.plusWeeks(1)))
+        .bodyJson()
+        .extractingPath("$.valor")
+        .isEqualTo(380.0);
+    assertThat(
+            reservarSalaoComQuadra(arena, salao, horarioDoSalao, "FUTEVOLEI", TERCA.plusWeeks(2)))
+        .bodyJson()
+        .extractingPath("$.valor")
+        .isEqualTo(350.0);
+  }
+
+  private MvcTestResult reservarSalaoComQuadra(
+      Arena arena, UUID salao, UUID horarioDoSalao, String modalidade, LocalDate data) {
+    UUID quadra = criarAmbiente(arena, "QUADRA", modalidade);
+    return reservar(arena, data, itemDoSalao(salao, quadra, horarioDoSalao));
+  }
+
   private MvcTestResult reservarDasDezenoveAsVinte(Arena arena) {
     UUID quadra = criarQuadra(arena);
     UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
@@ -267,10 +424,14 @@ class ReservaTests {
 
   private UUID idDaReserva(MvcTestResult resposta) {
     assertThat(resposta).hasStatus(HttpStatus.CREATED);
-    return jdbcClient
-        .sql("SELECT id FROM reserva ORDER BY criado_em DESC, id DESC LIMIT 1")
-        .query(UUID.class)
-        .single();
+    String corpo =
+        new String(resposta.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    return UUID.fromString(JsonPath.read(corpo, "$.id"));
+  }
+
+  private static String itemDoSalao(UUID salao, UUID quadraIncluida, UUID... horarioIds) {
+    return item(salao, horarioIds)
+        .replace("}", ", \"quadraIncluidaId\": \"%s\"}".formatted(quadraIncluida));
   }
 
   private static String item(UUID ambienteId, UUID... horarioIds) {
@@ -313,15 +474,62 @@ class ReservaTests {
   }
 
   private UUID criarQuadra(Arena arena) {
+    return criarAmbiente(arena, "QUADRA", "SOCIETY");
+  }
+
+  private UUID criarAmbiente(Arena arena, String tipo, String modalidade) {
     return jdbcClient
         .sql(
             """
             INSERT INTO ambiente (espaco_id, nome, tipo, modalidade)
-            VALUES (:espacoId, 'Society', 'QUADRA', 'SOCIETY') RETURNING id
+            VALUES (:espacoId, 'Ambiente', :tipo, :modalidade) RETURNING id
             """)
         .param("espacoId", arena.id())
+        .param("tipo", tipo)
+        .param("modalidade", modalidade)
         .query(UUID.class)
         .single();
+  }
+
+  private void criarRequisito(UUID ambienteId, UUID requerAmbienteId, String requerTipo) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO ambiente_requisito (ambiente_id, requer_ambiente_id, requer_tipo)
+            VALUES (:ambienteId, :requerAmbienteId, :requerTipo)
+            """)
+        .param("ambienteId", ambienteId)
+        .param("requerAmbienteId", requerAmbienteId)
+        .param("requerTipo", requerTipo)
+        .update();
+  }
+
+  /** Horário do salão: sem preço único, com um preço por modalidade da quadra. */
+  private UUID criarHorarioDoSalao(Arena arena, UUID salao, String inicio, String fim) {
+    UUID horario =
+        jdbcClient
+            .sql(
+                """
+                INSERT INTO horario (espaco_id, ambiente_id, dias, inicio, fim, preco)
+                VALUES (:espacoId, :salao, :dias::int[], :inicio::time, :fim::time, NULL)
+                RETURNING id
+                """)
+            .param("espacoId", arena.id())
+            .param("salao", salao)
+            .param("dias", TODOS_OS_DIAS)
+            .param("inicio", inicio)
+            .param("fim", fim)
+            .query(UUID.class)
+            .single();
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO horario_preco_modalidade (horario_id, modalidade, preco)
+            VALUES (:id, 'SOCIETY', 400), (:id, 'FUTSAL', 380), (:id, 'FUTEVOLEI', 350)
+            """)
+        .param("id", horario)
+        .update();
+    return horario;
   }
 
   private UUID criarHorario(
