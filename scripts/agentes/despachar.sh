@@ -6,8 +6,10 @@
 #   despachar.sh --fundo PR    o mesmo, em segundo plano, com log (é o que `evento.sh emitir` usa)
 #   despachar.sh --status PR   só mostra o que faria
 #
-# Contra duplicação e laço: uma marca por evento (mkdir atômico, em .git), teto de despachos por PR,
-# teto de falhas por evento, lease do papel (iniciar.sh) e recusa de despacho dentro de um despacho.
+# Contra duplicação e laço: uma marca por evento (em .git), teto de despachos por PR, teto de falhas por
+# evento, lease do papel (iniciar.sh) e recusa de despacho dentro de um despacho.
+# A marca só fica visível completa, com o pid do dono dentro (publicar_marca: mv -T, GNU, atômico), e a de
+# um dono morto é recolhida por um único despacho, o que cria o registro .recolhida-* (ver o laço).
 # Para refazer à mão um evento já marcado: rm -r .git/vksport-despachos/pr<PR>-<ID do evento>.
 # Ambiente de teste: VKSPORT_EVENTO, VKSPORT_INICIAR, VKSPORT_MARCAS, VKSPORT_SEM_AVISO.
 set -eu
@@ -92,6 +94,21 @@ falhou() {
   fi
 }
 
+# Publica a marca do evento já completa (pid e hora do dono). Criar o diretório e gravar o pid depois deixaria
+# uma janela em que outro despacho lê a marca sem pid e a toma por abandonada. O mv -T de um diretório é
+# atômico e falha se a marca já existe com conteúdo; as sobras de quem morreu antes do mv (.novo-*) não
+# são marcas e ninguém as lê.
+publicar_marca() {
+  # O mv -T substitui um diretório vazio (rename), e uma marca vazia é a de uma versão antiga: não a tome.
+  [ ! -e "$marca" ] || return 1
+  novo=$(mktemp -d "$MARCAS/.novo-XXXXXX") || return 1
+  echo "$$ $(date +%s)" >"$novo/pid"
+  date -u +%FT%TZ >"$novo/quando"
+  mv -T "$novo" "$marca" 2>/dev/null && return 0
+  rm -r "$novo"
+  return 1
+}
+
 while :; do
   ler_vez
   case "$papel" in
@@ -102,16 +119,28 @@ while :; do
   [ "$fresco" = 1 ] || { registrar "último evento ($tipo) está obsoleto: espera um evento novo"; exit 0; }
 
   marca="$MARCAS/pr$PR-$id"
-  # Marca sem resultado cujo dono (PID) morreu é velha: o despacho caiu no meio; conta como falha.
+  # Marca sem resultado cujo dono (PID) morreu é velha: o despacho caiu no meio; conta como falha. Sem PID não
+  # há como saber quem é o dono (a marca publicada sempre o tem): não é tratada como morta.
   if [ -d "$marca" ] && [ ! -e "$marca/resultado" ]; then
-    dono=$(cat "$marca/pid" 2>/dev/null || true)
-    if [ -z "$dono" ] || ! kill -0 "$dono" 2>/dev/null; then
+    identidade=$(cat "$marca/pid" 2>/dev/null || true)
+    dono=${identidade%% *}
+    case "$dono" in
+      '' | *[!0-9]*)
+        registrar "evento $id ($tipo): a marca não tem o PID de um dono; nada iniciado (se for resto de uma falha: rm -r $marca)"
+        exit 0 ;;
+    esac
+    if ! kill -0 "$dono" 2>/dev/null; then
+      # Só um despacho recolhe uma marca abandonada: o que criar o registro (pid e hora lidos da própria marca,
+      # numa leitura só) vence e os outros recuam. Assim ninguém apaga a marca nova de quem venceu nem conta a
+      # mesma falha duas vezes, e uma marca nova tem outra identidade, logo outro registro.
+      registro="$MARCAS/.recolhida-pr$PR-$id-$(printf '%s' "$identidade" | tr -c '0-9a-z' '-')"
+      mkdir "$registro" 2>/dev/null || { registrar "evento $id ($tipo): outro despacho já recolhe a marca abandonada; nada iniciado"; exit 0; }
       falhou "despacho anterior morreu sem terminar"
       continue
     fi
   fi
   if [ -d "$marca" ]; then
-    registrar "evento $id ($tipo) já despachado a $papel em $(cat "$marca/quando"): $(cat "$marca/resultado" 2>/dev/null || echo 'em andamento')"
+    registrar "evento $id ($tipo) já despachado a $papel em $(cat "$marca/quando" 2>/dev/null || echo '?'): $(cat "$marca/resultado" 2>/dev/null || echo 'em andamento')"
     exit 0
   fi
   if [ "$(falhas_do_evento "$id")" -ge "$MAXIMO_FALHAS" ]; then
@@ -134,9 +163,11 @@ while :; do
     exit 0
   fi
 
-  mkdir "$marca" 2>/dev/null || { registrar "outro despacho já pegou o evento $id"; exit 0; }
-  date -u +%FT%TZ >"$marca/quando"
-  echo $$ >"$marca/pid"
+  if ! publicar_marca; then
+    [ -d "$marca" ] || { registrar "não consegui publicar a marca do evento $id"; exit 1; }
+    registrar "outro despacho já pegou o evento $id"
+    exit 0
+  fi
   registrar "despachando $papel ($alvo) para o evento $id ($tipo)"
   status=0
   sh "$INICIAR" "$papel" "$alvo" --headless "$PR" || status=$?
