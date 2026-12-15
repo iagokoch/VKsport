@@ -54,10 +54,6 @@ class Reserva {
     return id;
   }
 
-  BigDecimal getValor() {
-    return valor;
-  }
-
   StatusDaReserva getStatus() {
     return status;
   }
