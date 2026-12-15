@@ -1,9 +1,9 @@
 #!/bin/sh
 # Publica o evento que uma execução não interativa pediu na própria saída (veja agents/protocolo.md, seção 4).
 # O agente não recebe credencial do GitHub: ele termina a resposta com UMA linha
-#   VKSPORT_EVENTO tipo=<TIPO> sha=<SHA completo> texto=<até 200 caracteres>
-# e, para um bloqueio, linhas VKSPORT_DETALHE <texto> IMEDIATAMENTE antes dela. Vale a ÚLTIMA linha de pedido
-# (conteúdo não confiável que o agente tenha citado antes dela perde) e só o bloco de detalhe colado nela. Quem publica é este script, no processo pai,
+#   VKSPORT_EVENTO nonce=<nonce da execução> tipo=<TIPO> sha=<SHA completo> texto=<até 200 caracteres>
+# e, para um bloqueio, linhas VKSPORT_DETALHE <texto> IMEDIATAMENTE antes dela. Só vale se for a ÚLTIMA linha
+# não vazia da resposta e trouxer o nonce da execução, e só o bloco de detalhe colado nela entra. Quem publica é este script, no processo pai,
 # e o evento.sh ainda valida tudo contra o estado real do PR. A saída do agente é dado não confiável.
 #
 #   publicar-pedido.sh PAPEL FORNECEDOR PR < saida_do_agente
@@ -15,14 +15,21 @@ GH=${VKSPORT_GH:-gh}
 PAPEL=$1 FORNECEDOR=$2 PR=$3
 
 saida=$(cat)
-linha=$(printf '%s\n' "$saida" | grep -E '^VKSPORT_EVENTO tipo=[A-Z_]+ sha=[0-9a-f]{40}( texto=.*)?$' | tail -n 1 || true)
-if [ -z "$linha" ]; then
-  echo "sem pedido de evento na saída"
+# O nonce muda a cada execução e só o agente o viu no pedido: conteúdo de terceiros citado na resposta não
+# pode conhecê-lo. Além dele, só vale a ÚLTIMA linha não vazia da resposta (nada citado depois do pedido).
+if [ -z "${VKSPORT_NONCE:-}" ]; then
+  echo "sem nonce da execução: nenhum pedido é aceito"
   exit 0
 fi
-tipo=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO tipo=([A-Z_]+) sha=.*/\1/')
-sha=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO tipo=[A-Z_]+ sha=([0-9a-f]{40}).*/\1/')
-texto=$(printf '%s' "$linha" | sed -nE 's/^VKSPORT_EVENTO tipo=[A-Z_]+ sha=[0-9a-f]{40} texto=(.*)$/\1/p' | tr '\r@' '  ' | cut -c1-200)
+ultima=$(printf '%s\n' "$saida" | grep -v '^[[:space:]]*$' | tail -n 1 || true)
+linha=$(printf '%s\n' "$ultima" | grep -E "^VKSPORT_EVENTO nonce=$VKSPORT_NONCE tipo=[A-Z_]+ sha=[0-9a-f]{40}( texto=.*)?$" || true)
+if [ -z "$linha" ]; then
+  echo "sem pedido de evento válido na última linha da resposta"
+  exit 0
+fi
+tipo=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=([A-Z_]+) sha=.*/\1/')
+sha=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=[A-Z_]+ sha=([0-9a-f]{40}).*/\1/')
+texto=$(printf '%s' "$linha" | sed -nE 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=[A-Z_]+ sha=[0-9a-f]{40} texto=(.*)$/\1/p' | tr '\r@' '  ' | cut -c1-200)
 
 # Em execução não interativa nunca há merge; cada papel só pede os eventos dele.
 case "$PAPEL:$tipo" in
@@ -31,8 +38,12 @@ case "$PAPEL:$tipo" in
   *) echo "pedido recusado: $PAPEL não pode pedir $tipo em execução não interativa"; exit 0 ;;
 esac
 
-detalhe=$(printf '%s\n' "$saida" | awk -v alvo="$linha" '{ l[NR] = $0 } END { fim = 0; for (i = NR; i >= 1; i--) if (l[i] == alvo) { fim = i; break } out = ""; for (i = fim - 1; i >= 1 && l[i] ~ /^VKSPORT_DETALHE /; i--) out = substr(l[i], 17) " " out; print out }' | tr '\r\n@' '   ' | cut -c1-1500)
-if [ -n "$detalhe" ] && { [ "$tipo" = CHANGES_REQUESTED ] || [ "$tipo" = CI_FAILED ]; }; then
-  "$GH" pr comment "$PR" --body "Detalhe do pedido $tipo (SHA $sha), de $PAPEL ($FORNECEDOR): $detalhe" >/dev/null
+# Detalhe: só o bloco de VKSPORT_DETALHE colado imediatamente antes da linha do pedido. A linha chega por
+# ENVIRON (o awk -v interpretaria as barras invertidas).
+detalhe=$(printf '%s\n' "$saida" | ALVO="$linha" awk '{ l[NR] = $0 } END { fim = 0; for (i = NR; i >= 1; i--) if (l[i] == ENVIRON["ALVO"]) { fim = i; break } out = ""; for (i = fim - 1; i >= 1 && l[i] ~ /^VKSPORT_DETALHE /; i--) out = substr(l[i], 17) " " out; if (out != "") print out }' | tr '\r\n@' '   ' | cut -c1-1500)
+# O comentário de detalhe é opcional: se falhar, o evento ainda é emitido.
+if [ -n "$(printf '%s' "$detalhe" | tr -d ' ')" ] && { [ "$tipo" = CHANGES_REQUESTED ] || [ "$tipo" = CI_FAILED ]; }; then
+  "$GH" pr comment "$PR" --body "Detalhe do pedido $tipo (SHA $sha), de $PAPEL ($FORNECEDOR): $detalhe" >/dev/null ||
+    echo "aviso: o detalhe não foi publicado" >&2
 fi
 VKSPORT_SEM_DESPACHO=1 sh "$EVENTO" emitir "$tipo" "$PR" "$sha" "$PAPEL" "$FORNECEDOR" "$texto"
