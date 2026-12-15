@@ -3,7 +3,7 @@
   <img alt="VK Sports" src="brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg" height="56">
 </picture>
 
-[![backend](https://github.com/iagokoch/VKsport/actions/workflows/backend.yml/badge.svg)](https://github.com/iagokoch/VKsport/actions/workflows/backend.yml)
+[![ci](https://github.com/iagokoch/VKsport/actions/workflows/ci.yml/badge.svg)](https://github.com/iagokoch/VKsport/actions/workflows/ci.yml)
 
 Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. O horário só fica reservado depois de pago, e o dinheiro cai direto na conta do dono da arena.
 

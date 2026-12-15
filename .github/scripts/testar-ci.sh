@@ -1,0 +1,70 @@
+#!/bin/sh
+# Testes da lógica do CI: classificar.sh (o que validar) e resultado.sh (o que conta como sucesso).
+# Uso: sh .github/scripts/testar-ci.sh
+set -u
+AQUI=$(cd "$(dirname "$0")" && pwd)
+TMP=$(mktemp -d)
+trap 'rm -r "$TMP"' EXIT
+FALHAS=0
+verificar() { # nome esperado obtido
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FALHA $1 (esperado '$2', obtido '$3')"; FALHAS=$((FALHAS + 1)); fi
+}
+
+# ---------- classificar.sh num repositório de teste
+git init -q "$TMP/repo"
+git -C "$TMP/repo" config user.email t@t
+git -C "$TMP/repo" config user.name t
+mkdir -p "$TMP/repo/backend" "$TMP/repo/scripts"
+echo a >"$TMP/repo/backend/existente.txt"
+echo a >"$TMP/repo/leia.md"
+git -C "$TMP/repo" add -A
+git -C "$TMP/repo" commit -q -m base
+BASE=$(git -C "$TMP/repo" rev-parse HEAD)
+
+# classificar "descrição" "esperado" comandos...  (aplica no repositório e volta à base)
+classificar() {
+  nome=$1; esperado=$2; shift 2
+  (cd "$TMP/repo" && git reset -q --hard "$BASE" && git clean -qfd && eval "$@" && git add -A && git commit -q --allow-empty -m mudanca)
+  obtido=$(cd "$TMP/repo" && sh "$AQUI/classificar.sh" "$BASE" HEAD 2>/dev/null | tr '\n' ' ')
+  verificar "$nome" "$esperado" "$obtido"
+}
+classificar "só backend" "backend=true scripts=false " 'echo b >backend/novo.txt'
+classificar "só documentação (md na raiz)" "backend=false scripts=false " 'echo b >>leia.md'
+classificar "só marca, licença e instruções" "backend=false scripts=false " 'mkdir -p brand agents && echo x >brand/a.svg && echo x >LICENSE && echo x >agents/papel.md && echo x >.gitattributes'
+classificar "só scripts" "backend=false scripts=true " 'mkdir -p scripts && echo x >scripts/a.sh'
+classificar "só configuração (compose.yaml)" "backend=true scripts=false " 'echo x >compose.yaml'
+classificar "só configuração (.env.example)" "backend=true scripts=false " 'echo x >.env.example'
+classificar "workflow ou script do CI valida tudo" "backend=true scripts=true " 'mkdir -p .github/workflows && echo x >.github/workflows/ci.yml'
+classificar "caminho desconhecido valida o backend" "backend=true scripts=false " 'echo x >foo.txt'
+classificar "alteração mista" "backend=true scripts=true " 'mkdir -p scripts && echo x >leia.md && echo x >scripts/a.sh && echo x >backend/novo.txt'
+classificar "só exclusão no backend" "backend=true scripts=false " 'git rm -q backend/existente.txt'
+classificar "mover do backend para documentação ainda valida o backend" "backend=true scripts=false " 'mkdir -p docs && git mv backend/existente.txt docs/existente.md'
+classificar "nome com espaço" "backend=true scripts=false " 'echo x >"backend/a b.txt"'
+classificar "diff vazio valida tudo" "backend=true scripts=true " 'true'
+verificar "base vazia valida tudo" "backend=true scripts=true " "$(cd "$TMP/repo" && sh "$AQUI/classificar.sh" "" HEAD 2>/dev/null | tr '\n' ' ')"
+verificar "base zerada (push novo) valida tudo" "backend=true scripts=true " "$(cd "$TMP/repo" && sh "$AQUI/classificar.sh" 0000000000000000000000000000000000000000 HEAD 2>/dev/null | tr '\n' ' ')"
+verificar "base fora do histórico valida tudo" "backend=true scripts=true " "$(cd "$TMP/repo" && sh "$AQUI/classificar.sh" 1111111111111111111111111111111111111111 HEAD 2>/dev/null | tr '\n' ' ')"
+
+# ---------- resultado.sh: matriz do que era necessário contra o que rodou
+# resultado MUDANCAS PRECISA_B RES_B PRECISA_S RES_S  -> "passa" ou "falha"
+resultado() {
+  if MUDANCAS=$1 PRECISA_BACKEND=$2 RESULTADO_BACKEND=$3 PRECISA_SCRIPTS=$4 RESULTADO_SCRIPTS=$5 sh "$AQUI/resultado.sh" >/dev/null 2>&1; then echo passa; else echo falha; fi
+}
+verificar "tudo necessário e validado" passa "$(resultado success true success true success)"
+verificar "só documentação: nada necessário e tudo pulado" passa "$(resultado success false skipped false skipped)"
+verificar "só backend necessário e validado" passa "$(resultado success true success false skipped)"
+verificar "só scripts necessário e validado" passa "$(resultado success false skipped true success)"
+verificar "backend com falha" falha "$(resultado success true failure false skipped)"
+verificar "scripts com falha" falha "$(resultado success false skipped true failure)"
+verificar "backend necessário mas pulado" falha "$(resultado success true skipped false skipped)"
+verificar "scripts necessário mas pulado" falha "$(resultado success false skipped true skipped)"
+verificar "backend cancelado" falha "$(resultado success true cancelled false skipped)"
+verificar "scripts cancelado" falha "$(resultado success false skipped true cancelled)"
+verificar "mudancas falhou" falha "$(resultado failure '' skipped '' skipped)"
+verificar "mudancas cancelado" falha "$(resultado cancelled '' skipped '' skipped)"
+verificar "mudancas sem saída: nada é tratado como não necessário" falha "$(resultado success '' skipped '' skipped)"
+verificar "job rodou sem ser necessário" falha "$(resultado success false success false skipped)"
+verificar "resultado vazio com job necessário" falha "$(resultado success true '' false skipped)"
+
+echo
+[ "$FALHAS" -eq 0 ] && echo "todos os cenários do CI passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }

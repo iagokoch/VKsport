@@ -1,0 +1,38 @@
+#!/bin/sh
+# Decide o que validar a partir dos arquivos alterados entre BASE e HEAD. Imprime backend=true|false e
+# scripts=true|false. Na dúvida (base desconhecida, diff vazio, erro do git, caminho desconhecido) valida.
+#   classificar.sh BASE HEAD
+set -u
+BASE=${1:-}
+HEAD_REF=${2:-HEAD}
+backend=false
+scripts=false
+
+validar_tudo() {
+  echo "classificar: $1; validando tudo" >&2
+  echo "backend=true"
+  echo "scripts=true"
+  exit 0
+}
+
+case "$BASE" in '' | *[!0-9a-f]* | 0000000000000000000000000000000000000000) validar_tudo "base desconhecida" ;; esac
+git cat-file -e "$BASE^{commit}" 2>/dev/null || validar_tudo "base fora do histórico"
+# --no-renames: mover backend/x para fora do backend ainda conta o caminho antigo.
+arquivos=$(git diff --name-only --no-renames -z "$BASE" "$HEAD_REF" | tr '\0' '\n') || validar_tudo "falha no git diff"
+[ -n "$arquivos" ] || validar_tudo "diff vazio"
+
+while IFS= read -r arquivo; do
+  case "$arquivo" in
+    .github/*) backend=true; scripts=true ;;
+    backend/*) backend=true ;;
+    scripts/*) scripts=true ;;
+    # Só documentação, marca e instruções dos agentes: nada a validar.
+    *.md | brand/* | LICENSE | .gitattributes | agents/*) ;;
+    # Configuração ou caminho desconhecido: valida o backend.
+    *) backend=true ;;
+  esac
+done <<EOF2
+$arquivos
+EOF2
+echo "backend=$backend"
+echo "scripts=$scripts"
