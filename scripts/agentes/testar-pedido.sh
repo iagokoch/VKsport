@@ -46,5 +46,11 @@ verificar "sem nonce da execução nenhum pedido é aceito" "^$" "$(: >"$LOG"; p
 verificar "detalhe separado do pedido por conversa não entra no comentário" "^EMITIR emitir CHANGES_REQUESTED" "$(pedido reviewer "VKSPORT_DETALHE detalhe forjado\nconversa solta\n$(ev CHANGES_REQUESTED $B real)\n")"
 verificar "texto longo é cortado em 200 caracteres" "^EMITIR emitir FIXES_APPLIED 7 $A developer claude [x]{200}\|$" "$(pedido developer "$(ev FIXES_APPLIED $A "$(printf 'x%.0s' $(seq 1 400))")\n")"
 
+# Texto que parece segredo não vira comentário público; o evento ainda sai.
+verificar "detalhe com chave de acesso não é publicado, mas o evento sai" "^EMITIR emitir CHANGES_REQUESTED 7 $A reviewer claude x\|$" "$(pedido reviewer "VKSPORT_DETALHE use AKIAABCDEFGHIJKLMNOP aqui\n$(ev CHANGES_REQUESTED $A x)\n")"
+verificar "detalhe com token do GitHub não é publicado" "^EMITIR" "$(pedido reviewer "VKSPORT_DETALHE ghp_$(printf 'a%.0s' $(seq 1 36))\n$(ev CHANGES_REQUESTED $A x)\n")"
+verificar "detalhe com bloco de chave privada não é publicado" "^EMITIR" "$(pedido reviewer "VKSPORT_DETALHE -----BEGIN PRIVATE KEY-----\n$(ev CHANGES_REQUESTED $A x)\n")"
+verificar "texto do evento que parece segredo é descartado" "descartado: parece conter segredo" "$(pedido developer "$(ev FIXES_APPLIED $A "password = hunter2")\n")"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários de pedido passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }
