@@ -128,5 +128,17 @@ CONTADOR=100; ESTADO=MERGED verificar "VEZ: depois de MERGED ninguém tem a vez"
   "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 MERGED $A reviewer; } | ESTADO=MERGED rodar | grep '^VEZ')"
 CONTADOR=100; verificar "VEZ: sem eventos ninguém tem a vez" "VEZ.nenhum.NENHUM" "$(: | rodar | grep '^VEZ')"
 
+# APPROVED: caminho feliz sem merge automático.
+CONTADOR=100; verificar "APPROVED aceito depois de READY_FOR_REVIEW e a vez passa ao humano" "^VEZ.humano.APPROVED" \
+  "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 APPROVED $A reviewer; } | rodar | grep '^VEZ')"
+CONTADOR=100; verificar "APPROVED só pelo reviewer" "IGNORADO.*papel incompatível" \
+  "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 APPROVED $A developer; } | rodar | tr '\n' '|')"
+CONTADOR=100; verificar "APPROVED sem READY_FOR_REVIEW antes é ignorado" "IGNORADO.*NENHUM -> APPROVED" \
+  "$(evento dono $ID1 APPROVED $A reviewer | rodar)"
+CONTADOR=100; verificar "APPROVED seguido de novo push exige FIXES_APPLIED com SHA novo" "ACEITO.*FIXES_APPLIED" \
+  "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 APPROVED $A reviewer; evento dono $ID3 FIXES_APPLIED $B developer; } | HEAD=$B rodar | tr '\n' '|')"
+CONTADOR=100; ESTADO=MERGED verificar "APPROVED seguido de MERGED" "ACEITO.*MERGED" \
+  "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 APPROVED $A reviewer; evento dono $ID3 MERGED $A reviewer; } | ESTADO=MERGED rodar | tr '\n' '|')"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }

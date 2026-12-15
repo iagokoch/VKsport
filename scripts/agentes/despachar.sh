@@ -7,11 +7,16 @@
 #   despachar.sh --status PR   só mostra o que faria
 #
 # Contra duplicação e laço: uma marca por evento (mkdir atômico, em .git), teto de despachos por PR,
-# lease do papel (iniciar.sh) e recusa de despacho dentro de um despacho.
+# teto de falhas por evento, lease do papel (iniciar.sh) e recusa de despacho dentro de um despacho.
+# Para refazer à mão um evento já marcado: rm -r .git/vksport-despachos/pr<PR>-<ID do evento>.
+# Ambiente de teste: VKSPORT_EVENTO, VKSPORT_INICIAR, VKSPORT_MARCAS, VKSPORT_SEM_AVISO.
 set -eu
 AQUI=$(cd "$(dirname "$0")" && pwd)
 TAB=$(printf '\t')
+EVENTO=${VKSPORT_EVENTO:-$AQUI/evento.sh}
+INICIAR=${VKSPORT_INICIAR:-$AQUI/iniciar.sh}
 MAXIMO=${VKSPORT_MAX_DESPACHOS:-6}
+MAXIMO_FALHAS=${VKSPORT_MAX_FALHAS:-2}
 
 if [ -n "${VKSPORT_DESPACHO:-}" ]; then
   echo "recusado: já estamos dentro de um despacho" >&2
@@ -26,7 +31,7 @@ esac
 PR=${1:-}
 case "$PR" in '' | *[!0-9]*) echo "uso: despachar.sh [--fundo|--status] PR" >&2; exit 2 ;; esac
 
-MARCAS=$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-despachos
+MARCAS=${VKSPORT_MARCAS:-$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-despachos}
 mkdir -p "$MARCAS"
 registrar() { echo "$(date -u +%FT%TZ) pr$PR: $*"; }
 
@@ -36,6 +41,14 @@ if [ "$MODO" = fundo ]; then
   exit 0
 fi
 
+# Avisa no PR (comentário comum, não é evento) que o despacho parou e precisa do Iago, uma vez por motivo.
+avisar_pr() {
+  [ -z "${VKSPORT_SEM_AVISO:-}" ] || return 0
+  [ ! -e "$MARCAS/aviso-pr$PR-$1" ] || return 0
+  : >"$MARCAS/aviso-pr$PR-$1"
+  gh pr comment "$PR" --body "Despacho automático parado: $2. Precisa do Iago." >/dev/null 2>&1 || true
+}
+
 # Fornecedor do papel: variável de ambiente, senão o do último checkpoint do papel, senão claude.
 fornecedor_do_papel() {
   maiusculo=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
@@ -43,7 +56,7 @@ fornecedor_do_papel() {
   if [ -z "$valor" ]; then
     # shellcheck disable=SC2086
     valor=$(ai-memory read-page ${VKSPORT_PROJETO:+--project $VKSPORT_PROJETO} --path "agents/$1/checkpoint.md" 2>/dev/null |
-      sed -n 's/^fornecedor: *\(claude\|codex\).*/\1/p' | head -n 1) || true
+      sed -nE 's/^fornecedor: *(claude|codex).*/\1/p' | head -n 1) || true
   fi
   echo "${valor:-claude}"
 }
@@ -52,30 +65,55 @@ fornecedor_do_papel() {
 # (SendMessage). Sessões do Codex abertas fora do iniciar.sh não são detectáveis.
 sessao_aberta() {
   [ -n "${VKSPORT_IGNORAR_SESSOES_ABERTAS:-}" ] && return 1
-  claude agents --json 2>/dev/null | grep -q "\"name\": \"$1\""
+  claude agents --json 2>/dev/null | grep -Eq "\"name\": *\"$1\""
 }
 
-while :; do
-  saida=$(sh "$AQUI/evento.sh" pendentes "$PR")
+falhas_do_evento() { cat "$MARCAS/falhas-pr$PR-$1" 2>/dev/null || echo 0; }
+
+# Lê a vez: define papel, tipo, id e fresco.
+ler_vez() {
+  saida=$(sh "$EVENTO" pendentes "$PR")
   linha=$(printf '%s\n' "$saida" | grep '^VEZ')
   IFS=$TAB read -r _ papel tipo _ id _ fresco <<EOF
 $linha
 EOF
+}
+
+# Falha de uma execução (erro, tempo esgotado ou nenhuma resposta): desfaz a marca para permitir
+# nova tentativa, até o teto de falhas.
+falhou() {
+  rm -r "$MARCAS/pr$PR-$id"
+  total=$(( $(falhas_do_evento "$id") + 1 ))
+  echo "$total" >"$MARCAS/falhas-pr$PR-$id"
+  registrar "$1 (falha $total de $MAXIMO_FALHAS no evento $id)"
+  if [ "$total" -ge "$MAXIMO_FALHAS" ]; then
+    registrar "teto de falhas atingido: precisa do Iago"
+    avisar_pr "falhas-$id" "o evento $tipo falhou $total vezes"
+  fi
+}
+
+while :; do
+  ler_vez
   case "$papel" in
     developer | reviewer) ;;
-    humano) registrar "BLOCKED: a vez é do Iago"; exit 0 ;;
+    humano) registrar "a vez é de um humano (último evento: $tipo)"; exit 0 ;;
     *) registrar "nada a despachar (último evento: $tipo)"; exit 0 ;;
   esac
   [ "$fresco" = 1 ] || { registrar "último evento ($tipo) está obsoleto: espera um evento novo"; exit 0; }
 
   marca="$MARCAS/pr$PR-$id"
   if [ -d "$marca" ]; then
-    registrar "evento $id ($tipo) já despachado a $papel em $(cat "$marca/quando"): $(cat "$marca/resultado" 2>/dev/null || echo 'sem resultado'); sem evento de resposta, não houve processamento"
+    registrar "evento $id ($tipo) já despachado a $papel em $(cat "$marca/quando"): $(cat "$marca/resultado" 2>/dev/null || echo 'em andamento')"
     exit 0
+  fi
+  if [ "$(falhas_do_evento "$id")" -ge "$MAXIMO_FALHAS" ]; then
+    registrar "evento $id ($tipo) já falhou $(falhas_do_evento "$id") vezes: precisa do Iago"
+    exit 5
   fi
   despachados=$(find "$MARCAS" -maxdepth 1 -name "pr$PR-*" | wc -l)
   if [ "$despachados" -ge "$MAXIMO" ]; then
     registrar "limite de $MAXIMO despachos neste PR atingido: precisa do Iago"
+    avisar_pr teto "limite de $MAXIMO despachos atingido"
     exit 5
   fi
   alvo=$(fornecedor_do_papel "$papel")
@@ -92,10 +130,19 @@ EOF
   date -u +%FT%TZ >"$marca/quando"
   registrar "despachando $papel ($alvo) para o evento $id ($tipo)"
   status=0
-  sh "$AQUI/iniciar.sh" "$papel" "$alvo" --headless "$PR" || status=$?
+  sh "$INICIAR" "$papel" "$alvo" --headless "$PR" || status=$?
   case "$status" in
-    0) echo "executado" >"$marca/resultado" ;;
+    0) ;;
     3) rm -r "$marca"; registrar "papel $papel ocupado (lease): evento $id pendente, tente de novo quando o papel estiver livre"; exit 0 ;;
-    *) echo "falhou com código $status" >"$marca/resultado"; registrar "execução de $papel falhou (código $status)"; exit "$status" ;;
+    *) falhou "execução de $papel falhou (código $status)"; exit "$status" ;;
   esac
+  # Terminou sem erro: só conta como processado se surgiu um evento de resposta.
+  anterior=$id
+  ler_vez
+  if [ "$id" = "$anterior" ]; then
+    id=$anterior
+    falhou "execução de $papel terminou sem emitir evento de resposta"
+    exit 6
+  fi
+  echo "executado" >"$MARCAS/pr$PR-$anterior/resultado"
 done
