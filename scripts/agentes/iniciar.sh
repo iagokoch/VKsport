@@ -31,23 +31,35 @@ if [ -n "${VKSPORT_DESPACHO:-}" ]; then
   exit 4
 fi
 
-# Lock local atômico (mkdir) com o PID do dono. Dono morto: o lock é retomado. Dono vivo: papel ocupado.
+# Lock local por papel, com o PID do dono. Dono vivo: papel ocupado. Dono morto: o lock é recolhido.
+# O lock só fica visível completo (publicar_lock): criar o diretório e gravar o pid depois deixaria uma janela
+# em que outro lançador lê o lock sem pid e o toma por abandonado. mv -T (GNU) de um diretório é atômico e
+# falha se o lock já existe. Sobras de quem morreu antes do mv (.novo-*) não são lock e ninguém as lê.
 PAPEIS=${VKSPORT_PAPEIS:-$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-papeis}
 mkdir -p "$PAPEIS"
 LOCK="$PAPEIS/$PAPEL.lock"
+publicar_lock() {
+  # O mv -T substitui um diretório vazio (rename), e um lock vazio é o de uma versão antiga: não o tome.
+  [ ! -e "$LOCK" ] || return 1
+  novo=$(mktemp -d "$PAPEIS/.novo-$PAPEL-XXXXXX") || return 1
+  echo "$$ $(date +%s)" >"$novo/pid"
+  mv -T "$novo" "$LOCK" 2>/dev/null && return 0
+  rm -r "$novo"
+  return 1
+}
 adquirir_lock() {
-  if mkdir "$LOCK" 2>/dev/null; then echo $$ >"$LOCK/pid"; return 0; fi
-  dono=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ -n "$dono" ] && kill -0 "$dono" 2>/dev/null; then return 1; fi
-  # Dono morto: só um lançador consegue mover o lock velho (mv é atômico); o outro não o encontra mais.
-  mv "$LOCK" "$LOCK.velho.$$" 2>/dev/null || return 1
-  # Conferir o que foi movido: se não é o lock do dono morto que li, era o lock novo de outro lançador.
-  if [ "$(cat "$LOCK.velho.$$/pid" 2>/dev/null || true)" != "$dono" ]; then
-    mv "$LOCK.velho.$$" "$LOCK" 2>/dev/null || true
-    return 1
-  fi
-  rm -r "$LOCK.velho.$$" 2>/dev/null || true
-  mkdir "$LOCK" 2>/dev/null && echo $$ >"$LOCK/pid"
+  publicar_lock && return 0
+  identidade=$(cat "$LOCK/pid" 2>/dev/null || true)
+  dono=${identidade%% *}
+  # Sem PID não há como saber quem é o dono: não é tratado como morto (agents/protocolo.md manda parar e
+  # perguntar ao Iago).
+  case "$dono" in '' | *[!0-9]*) return 1 ;; esac
+  if kill -0 "$dono" 2>/dev/null; then return 1; fi
+  # Dono morto: só um lançador o recolhe, o que criar o registro (pid e hora lidos do próprio lock numa
+  # leitura só); os outros recuam. Assim ninguém apaga o lock novo de quem venceu.
+  mkdir "$PAPEIS/.recolhido-$PAPEL-$(printf '%s' "$identidade" | tr -c '0-9a-z' '-')" 2>/dev/null || return 1
+  rm -r "$LOCK" 2>/dev/null || return 1
+  publicar_lock
 }
 if ! adquirir_lock; then
   echo "papel $PAPEL ocupado por outra execução (lock local): nada foi iniciado; o evento continua pendente" >&2
