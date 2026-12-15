@@ -30,7 +30,10 @@ classificar() {
 }
 classificar "só backend" "backend=true scripts=false " 'echo b >backend/novo.txt'
 classificar "só documentação (md na raiz)" "backend=false scripts=false " 'echo b >>leia.md'
-classificar "só marca, licença e instruções" "backend=false scripts=false " 'mkdir -p brand agents && echo x >brand/a.svg && echo x >LICENSE && echo x >agents/papel.md && echo x >.gitattributes'
+classificar "só marca, licença e instruções" "backend=false scripts=false " 'mkdir -p brand agents && echo x >brand/a.svg && echo x >LICENSE && echo x >agents/papel.md'
+classificar ".gitattributes pode mudar o fim de linha dos scripts" "backend=false scripts=true " 'echo x >.gitattributes'
+classificar "script fora de scripts/ valida backend e scripts" "backend=true scripts=true " 'mkdir -p tools && echo x >tools/x.sh'
+classificar "script dentro de brand/ ou agents/ também valida" "backend=true scripts=true " 'mkdir -p brand agents && echo x >brand/run.sh && echo x >agents/x.sh'
 classificar "só scripts" "backend=false scripts=true " 'mkdir -p scripts && echo x >scripts/a.sh'
 classificar "só configuração (compose.yaml)" "backend=true scripts=false " 'echo x >compose.yaml'
 classificar "só configuração (.env.example)" "backend=true scripts=false " 'echo x >.env.example'
