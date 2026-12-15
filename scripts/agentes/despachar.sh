@@ -102,6 +102,14 @@ while :; do
   [ "$fresco" = 1 ] || { registrar "último evento ($tipo) está obsoleto: espera um evento novo"; exit 0; }
 
   marca="$MARCAS/pr$PR-$id"
+  # Marca sem resultado cujo dono (PID) morreu é velha: o despacho caiu no meio; conta como falha.
+  if [ -d "$marca" ] && [ ! -e "$marca/resultado" ]; then
+    dono=$(cat "$marca/pid" 2>/dev/null || true)
+    if [ -z "$dono" ] || ! kill -0 "$dono" 2>/dev/null; then
+      falhou "despacho anterior morreu sem terminar"
+      continue
+    fi
+  fi
   if [ -d "$marca" ]; then
     registrar "evento $id ($tipo) já despachado a $papel em $(cat "$marca/quando"): $(cat "$marca/resultado" 2>/dev/null || echo 'em andamento')"
     exit 0
@@ -128,6 +136,7 @@ while :; do
 
   mkdir "$marca" 2>/dev/null || { registrar "outro despacho já pegou o evento $id"; exit 0; }
   date -u +%FT%TZ >"$marca/quando"
+  echo $$ >"$marca/pid"
   registrar "despachando $papel ($alvo) para o evento $id ($tipo)"
   status=0
   sh "$INICIAR" "$papel" "$alvo" --headless "$PR" || status=$?
