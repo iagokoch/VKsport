@@ -96,5 +96,11 @@ verificar "sessão aberta: ninguém é iniciado" "^0$" "$(chamadas)"
 reiniciar; vez reviewer READY_FOR_REVIEW e11 1
 verificar "recursão: despacho dentro de despacho é recusado" "recusado" "$(VKSPORT_DESPACHO=1 rodar 7)"
 
+reiniciar; vez reviewer READY_FOR_REVIEW e12 1
+mkdir -p "$TMP/marcas/pr7-e12"; echo 99999999 >"$TMP/marcas/pr7-e12/pid"
+SAIDA=$(rodar 7)
+verificar "marca de despacho que morreu no meio conta como falha" "despacho anterior morreu" "$SAIDA"
+verificar "marca velha: o evento é retentado" "^1$" "$(chamadas)"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários de despacho passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }
