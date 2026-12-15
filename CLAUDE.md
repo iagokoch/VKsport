@@ -1,43 +1,6 @@
-# Sistema de Quadras
+@AGENTS.md
 
-SaaS para arenas que alugam ambientes por horário (quadra, churrasqueira, piscina, salão). Quem paga é o dono do espaço. Piloto com 5 arenas. Os docs estão em `docs/`, em português; o código segue o vocabulário deles (Espaço, Ambiente, Horário, Reserva, Ocupação).
+# Específico do Claude Code
 
-## Qual doc ler
-
-- `docs/walking-skeleton-backend-design.md`: antes de escrever qualquer código. É a fatia atual: módulos, tabelas, API e os 13 testes de aceite.
-- `docs/sistema-quadras-spec-mvp.md`: ao implementar uma regra. Leia só as US, RN e RNF que a fatia cita; o arquivo inteiro é longo. Fonte de verdade das regras, estados e permissões.
-- `docs/escopo-v1-v2-sistema-quadras.md`: ao decidir se algo entra agora. A seção 3 traz a ordem das fatias; a seção 4, o que fica fora.
-- `docs/sistema-quadras-decisoes-mvp.md`: ao achar dois docs em conflito, ou ao precisar do porquê de uma regra. Em conflito, vale a revisão de 19/11 (R1–R11) sobre as decisões de 11/11 (Q1–Q20).
-
-## Stack e estrutura
-
-- Monorepo `VKsport` (repositório público no GitHub) com `backend/` e `frontend/`. Backend primeiro; o front (React + TypeScript) consome a API depois. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
-- Backend: Spring Boot 4.2, Java 21, Maven, monólito modular (módulos `espaco`, `reserva`, `agenda`, `compartilhado`), pacote base `br.com.vksport`. JPA/Hibernate só valida o esquema; quem cria o esquema são as migrações Flyway.
-- Banco: PostgreSQL 18 com `btree_gist`, migrações Flyway, ids `uuid` com `uuidv7()`. Testes contra Postgres real (Testcontainers).
-- Cada módulo expõe uma interface pública pequena e guarda o resto em pacotes internos.
-
-## Regras que valem em toda fatia
-
-- A reserva dupla é impossível no banco: restrição `EXCLUDE` na tabela de ocupação (RN-06, RNF-04). O código traduz a violação em 409.
-- Instantes em UTC (`timestamptz`); datas e horas interpretadas no fuso de cada Espaço (`America/Sao_Paulo`, `America/Boa_Vista`...), nunca fixo no código (RNF-05 revisada); `Clock` injetável.
-- Dinheiro em `numeric(10,2)` no banco e `BigDecimal` no Java. O valor da reserva é gravado na criação (RN-05).
-- Endpoints públicos devolvem só livre/ocupado, sem nome nem WhatsApp de jogador (RN-31).
-- Erros em Problem Details (RFC 9457), mensagens em português.
-
-## Comandos
-
-Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. O Docker precisa estar aberto.
-
-- Backend, dentro de `backend/`: `sh ./mvnw verify` confere a formatação (Spotless), as fronteiras entre módulos (Spring Modulith) e roda todos os testes contra um Postgres 18 real.
-- Formatar o código: `sh ./mvnw spotless:apply`.
-- Postgres local: copie `.env.example` para `.env`, troque a senha e rode `docker compose up -d`. O banco sobe na porta 5433.
-- Front: ainda não existe. Proposta quando existir: `npm run lint && npm test`.
-
-## Escopo
-
-- Entra só o que a fatia atual lista. Hoje: walking skeleton. Pagamento, Plano e Pacote, login, vitrine e front ficam para as fatias seguintes, na ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
-- A reserva com vários Ambientes (churrasqueira com a quadra, salão com uma quadra) substitui o Ambiente composto da RN-33 nesses casos.
-- Itens marcados **(condicional)** na spec (grupo do mensalista, tardio, isenção, fila e oferta, reembolso automático) entram no V1, por último; se não couberem no prazo de março, passam para abril.
-- Onde a spec diz **premissa** ou a seção 8 traz pergunta em aberto, siga a premissa, registre no PR e deixe o Iago conferir.
-- O design do walking skeleton foi revisado e aprovado pelo Iago em 14/12/2026.
-- Nunca leia nem edite o `.env`; o `.env.example` mostra os nomes das variáveis. Segredos só por variável de ambiente.
+- Entre duas sessões do Claude, `SendMessage` (nomes `developer` e `reviewer`) acorda a outra sessão. Ele não substitui o evento no PR: `agents/protocolo.md` manda emitir o evento sempre.
+- Skills e plugins do Claude Code valem, mas não substituem as regras de `AGENTS.md` nem do arquivo do papel.
