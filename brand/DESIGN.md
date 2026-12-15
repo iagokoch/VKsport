@@ -1,17 +1,17 @@
-# VK Sport: guia de marca
+# VK Sports: guia de marca
 
 Leia este arquivo antes de criar ou mudar qualquer tela. Os valores vivem em `tokens/tokens.json`; não escreva cor, tamanho, raio ou sombra fora dos tokens.
 
 ## Marca
 
-O monograma "VK" em fitas verdes sobre fundo `navy`, com o nome em branco; o `lime` é a cor de destaque. O nome "VK SPORT" da logo não é uma fonte instalável: use sempre o arquivo da logo, nunca digite o nome para imitá-la.
+O monograma "VK" em fitas verdes sobre fundo `navy`, com o nome em branco; o `lime` é a cor de destaque. O nome "VK SPORTS" da logo não é uma fonte instalável: use sempre o arquivo da logo, nunca digite o nome para imitá-la.
 
 | Versão | Arquivo | Quando usar |
 | --- | --- | --- |
-| Vertical, texto branco | `logos/svg/vk-sport-logo-full-white-text.svg` | Fundo escuro: login, splash, capa |
-| Vertical, texto navy | `logos/svg/vk-sport-logo-full-navy-text.svg` | Fundo claro: documentos, e-mail, impressão |
-| Horizontal | `logos/svg/vk-sport-logo-horizontal-*.svg` | Navbar e cabeçalho do sistema |
-| Ícone "VK" | `logos/svg/vk-sport-icon.svg` | Avatar, botão, redes sociais |
+| Vertical, texto branco | `logos/svg/vk-sports-logo-full-white-text.svg` | Fundo escuro: login, splash, capa |
+| Vertical, texto navy | `logos/svg/vk-sports-logo-full-navy-text.svg` | Fundo claro: documentos, e-mail, impressão |
+| Horizontal | `logos/svg/vk-sports-logo-horizontal-*.svg` | Navbar e cabeçalho do sistema |
+| Ícone "VK" | `logos/svg/vk-sports-icon.svg` | Avatar, botão, redes sociais |
 | Favicon e app icons | `favicon/` | Aba do navegador, PWA, tela inicial |
 
 ## Cores

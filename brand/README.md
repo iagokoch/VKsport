@@ -1,4 +1,4 @@
-# VK Sport: pacote de marca
+# VK Sports: pacote de marca
 
 Logos, ícones, fontes e tokens (cores, tipografia, espaçamento, raio e sombras) para usar no código. Regras de uso em `DESIGN.md`.
 
@@ -44,5 +44,5 @@ Classes do preset: `bg-vk-navy`, `text-vk-lime`, `p-space-5`, `min-h-touch-min`,
 ## Observações
 
 - As logos em SVG foram refeitas a partir da imagem da logo, não do arquivo vetorial original. Servem para o sistema; para impressão em grande formato, peça o vetor original ao designer.
-- O texto "VK SPORT" nas logos está em curvas, então não depende de fonte.
+- O texto "VK SPORTS" nas logos está em curvas, então não depende de fonte.
 - Os tokens existem também no artefato "VK Sport" do Claude. Se mudar um lado, atualize o outro.

@@ -11,8 +11,8 @@
 	<groupId>br.com.vksport</groupId>
 	<artifactId>backend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>VK Sport backend</name>
-	<description>Backend do VK Sport: reservas de quadras e outros ambientes por horário.</description>
+	<name>VK Sports backend</name>
+	<description>Backend do VK Sports: reservas de quadras e outros ambientes por horário.</description>
 	<properties>
 		<java.version>21</java.version>
 		<spring-modulith.version>2.2.0</spring-modulith.version>
