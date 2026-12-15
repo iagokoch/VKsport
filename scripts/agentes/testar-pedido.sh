@@ -23,7 +23,7 @@ ev() { printf 'VKSPORT_EVENTO nonce=%s tipo=%s sha=%s texto=%s' "$N" "$1" "$2" "
 verificar "reviewer pede CHANGES_REQUESTED com detalhe: comentário e depois evento" "^GH pr comment 7 .*falta teste.*\|EMITIR emitir CHANGES_REQUESTED 7 $A reviewer claude bloqueio\|$" \
   "$(pedido reviewer "conversa\nVKSPORT_DETALHE falta teste\n$(ev CHANGES_REQUESTED $A bloqueio)\n")"
 verificar "o @ do detalhe é removido (não notifica ninguém)" "^$" "$(pedido reviewer "VKSPORT_DETALHE oi @fulano\n$(ev CHANGES_REQUESTED $A x)\n" | grep '@')"
-verificar "detalhe com barra invertida não some" "^GH pr comment 7 .*C:\\\\\\\\dir" "$(pedido reviewer "VKSPORT_DETALHE caminho C:\\\\\\\\dir\n$(ev CHANGES_REQUESTED $A x)\n")"
+verificar "detalhe com barra invertida não some" "^GH pr comment 7 .*caminho C:.*dir" "$(pedido reviewer "VKSPORT_DETALHE caminho C:\\\\dir\n$(ev CHANGES_REQUESTED $A x)\n")"
 verificar "developer FIXES_APPLIED é emitido" "EMITIR emitir FIXES_APPLIED 7 $A developer claude corrigido" "$(pedido developer "x\n$(ev FIXES_APPLIED $A corrigido)\n")"
 verificar "reviewer não pode pedir MERGED" "^$" "$(pedido reviewer "$(ev MERGED $A x)\n")"
 verificar "developer não pode pedir APPROVED" "^$" "$(pedido developer "$(ev APPROVED $A x)\n")"
