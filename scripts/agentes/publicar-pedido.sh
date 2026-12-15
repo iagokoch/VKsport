@@ -31,6 +31,11 @@ tipo=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=([A
 sha=$(printf '%s' "$linha" | sed -E 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=[A-Z_]+ sha=([0-9a-f]{40}).*/\1/')
 texto=$(printf '%s' "$linha" | sed -nE 's/^VKSPORT_EVENTO nonce=[0-9a-f]+ tipo=[A-Z_]+ sha=[0-9a-f]{40} texto=(.*)$/\1/p' | tr '\r@' '  ' | cut -c1-200)
 
+# Texto livre do agente vira comentário público do dono: se parecer conter segredo, não é publicado. O filtro
+# reduz o risco, não o elimina.
+parece_segredo() { printf '%s' "$1" | grep -Eq 'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|-----BEGIN|sk-[A-Za-z0-9]{20,}|[Pp]assword *[=:]'; }
+if parece_segredo "$texto"; then texto="(texto descartado: parece conter segredo)"; fi
+
 # Em execução não interativa nunca há merge; cada papel só pede os eventos dele.
 case "$PAPEL:$tipo" in
   developer:READY_FOR_REVIEW | developer:FIXES_APPLIED | developer:BLOCKED) ;;
@@ -42,6 +47,10 @@ esac
 # ENVIRON (o awk -v interpretaria as barras invertidas).
 detalhe=$(printf '%s\n' "$saida" | ALVO="$linha" awk '{ l[NR] = $0 } END { fim = 0; for (i = NR; i >= 1; i--) if (l[i] == ENVIRON["ALVO"]) { fim = i; break } out = ""; for (i = fim - 1; i >= 1 && l[i] ~ /^VKSPORT_DETALHE /; i--) out = substr(l[i], 17) " " out; if (out != "") print out }' | tr '\r\n@' '   ' | cut -c1-1500)
 # O comentário de detalhe é opcional: se falhar, o evento ainda é emitido.
+if parece_segredo "$detalhe"; then
+  echo "aviso: detalhe descartado (parece conter segredo)" >&2
+  detalhe=
+fi
 if [ -n "$(printf '%s' "$detalhe" | tr -d ' ')" ] && { [ "$tipo" = CHANGES_REQUESTED ] || [ "$tipo" = CI_FAILED ]; }; then
   "$GH" pr comment "$PR" --body "Detalhe do pedido $tipo (SHA $sha), de $PAPEL ($FORNECEDOR): $detalhe" >/dev/null ||
     echo "aviso: o detalhe não foi publicado" >&2
