@@ -58,6 +58,7 @@ git -C "$TMP/repo" branch -M main; git -C "$TMP/repo" push -q origin main 2>/dev
 git -C "$TMP/repo" checkout -q -b feat; echo um >"$TMP/repo/b.txt"; git -C "$TMP/repo" add b.txt; git -C "$TMP/repo" commit -q -m um
 git -C "$TMP/repo" push -q origin feat 2>/dev/null; git -C "$TMP/repo" checkout -q main; git -C "$TMP/repo" branch -D feat -q
 printf '#!/bin/sh\necho feat\n' >"$TMP/gh.sh"; printf '#!/bin/sh\nprintf "VEZ\\tdeveloper\\tCHANGES_REQUESTED\\t5\\te1\\taaaa\\t1\\n"\n' >"$TMP/evento.sh"
+chmod +x "$TMP/gh.sh"  # o iniciar.sh executa o gh diretamente; em Linux o bit de execução é obrigatório
 export VKSPORT_GH="$TMP/gh.sh" VKSPORT_EVENTO="$TMP/evento.sh"
 headless() { (cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
 SAIDA=$(headless)
