@@ -34,7 +34,7 @@ A primeira linha do comentário é um marcador rígido; o resto é texto livre c
 | --- | --- | --- | --- |
 | `READY_FOR_REVIEW` | developer | PR aberto, fora de draft | head atual |
 | `CHANGES_REQUESTED` | reviewer | há bloqueio P0 a P2 | SHA revisado = head |
-| `CI_FAILED` | reviewer | check relevante falhou | head atual |
+| `CI_FAILED` | reviewer | check `resultado` falhou | head atual |
 | `FIXES_APPLIED` | developer | correção enviada ao mesmo PR | novo head |
 | `APPROVED` | reviewer | revisão sem bloqueio no SHA atual e CI verde; **não é merge** | head atual |
 | `MERGED` | reviewer | merge confirmado no GitHub | head mergeado |
@@ -155,7 +155,7 @@ O script inicia a CLI sob o lease, com `--fresh` (sessão nova do fornecedor, se
 
 ## 9. Limitações conhecidas
 
-- **A `main` não tem proteção de branch.** Este protocolo não é barreira técnica contra merge indevido; a barreira real é o Ruleset da issue #17, ainda não aplicado.
+- **A `main` não tem proteção de branch.** Este protocolo não é barreira técnica contra merge indevido; a barreira real é o Ruleset da issue #17 (exigir o check `resultado`), ainda não aplicado.
 - **Codex headless não tem `gh`**: o login do `gh` fica no cofre do usuário, que a sandbox do Codex não alcança (HTTP 401). Por isso o despacho entrega os eventos validados no pedido e publica o evento pedido pelo agente (seção 4). O Codex lê o PR por `git fetch origin pull/N/head` e `git show`.
 - **Codex developer headless em worktree** edita arquivos, mas não consegue `git add` e `git commit` na sandbox (o índice do worktree fica fora da área gravável), e a regra global do usuário diz que commit é dele. O commit e o push dessa correção ficam com uma sessão interativa.
 - **Claude developer headless não consegue `git push`** enquanto o `settings.json` do usuário exigir confirmação para `git push`.
@@ -168,6 +168,6 @@ O script inicia a CLI sob o lease, com `--fresh` (sessão nova do fornecedor, se
 - O modelo de teste do despacho validou o **encadeamento** (evento, papel com a vez, execução, evento de resposta) com ordens de teste, não a qualidade de uma revisão real.
 - **Injeção pela saída do agente**: a linha de pedido é a última da resposta e o resto é descartado, o que reduz, mas não elimina, o risco de conteúdo de terceiros citado pelo agente virar evento. Um evento só sinaliza (nunca autoriza merge) e passa pela validação do `evento.sh`.
 - `--allowedTools` do Claude headless usa listas de comandos (`git show`, `git grep`, `gh pr diff`...); opções como `--output=ARQ` de alguns comandos git podem gravar um arquivo. É lista de comandos, não barreira.
-- **Este PR não dispara nenhum check no GitHub** porque o workflow `backend` só roda em `backend/**`. A validação aqui é local (os quatro simuladores) até o CI da issue #17 existir.
+- **O CI só roda os simuladores quando `mudancas` marca `scripts`.** O check `resultado` existe em todo PR; o job `scripts` faz `sh -n` em todo `.sh` e roda `scripts/agentes/testar-*.sh`, mas PR só de documentação ou de `agents/**` os dispensa. Sem o Ruleset, `resultado` verde não impede o merge sozinho.
 - **O nonce impede forja por conteúdo citado, não por agente induzido**: o nonce está no pedido e no ambiente do agente, então uma instrução injetada que o faça escrever a linha certa passa. O dano fica limitado: só os tipos do papel (nunca `MERGED`), a validação do `evento.sh` (autor, repositório, PR, transição, SHA = head) e o fato de que evento nunca autoriza nada. O pior caso é um `APPROVED` ou `CHANGES_REQUESTED` indevido, ou um `BLOCKED` que para a automação.
 - **Texto livre do agente vira comentário público do dono.** O `publicar-pedido.sh` descarta detalhe e texto que casem padrões de segredo (chave AWS, token do GitHub, bloco de chave privada, `sk-...`, `password =`), mas o filtro reduz o risco, não o elimina; um agente induzido pode tentar outro formato. Antes de usar o Codex headless como reviewer num repositório público, tenha isso em mente.

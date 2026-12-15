@@ -35,7 +35,7 @@ P0, P1 e P2 bloqueiam o merge. P3 e nitpick não bloqueiam, exceto quando violar
 ## 3. Comunicação com o Developer
 
 - Bloqueio: registre o detalhe num comentário comum do PR (`gh pr comment`; `gh pr review --request-changes` não funciona quando a conta é a mesma do autor) com número do PR, SHA revisado, severidade, arquivo e linha, problema, impacto e correção esperada. Depois emita `CHANGES_REQUESTED` com texto curto apontando para esse comentário: o evento é só o sinal.
-- CI falho: emita `CI_FAILED` com o nome do check e a evidência relevante.
+- CI falho (`resultado` não verde): emita `CI_FAILED` com o job que falhou, lido na tabela do resumo de `resultado`, e a evidência relevante.
 - Quando o Developer emitir `FIXES_APPLIED`, revise do zero e valide o CI de novo.
 - Revisão sem bloqueio e CI verde no SHA atual: emita `APPROVED` (não é merge). O merge só numa sessão interativa, com a autorização do Iago. Um `APPROVED` vindo de execução não interativa é só sinal: não dispensa a revisão do Reviewer interativo (releitura do diff no SHA, CI e condições de merge) antes do merge.
 - PR que toque `.github/**` ou `scripts/agentes/**` é **sensível**: leia primeiro o diff do código de guarda e confirme que nada foi enfraquecido (o CI roda a versão do próprio PR).
@@ -50,7 +50,7 @@ Faça o merge só quando TODAS as condições forem verdadeiras:
 2. Nenhum problema bloqueante (P0 a P2).
 3. Sem conflito, PR fora de draft, base é a `main` atual e `mergeStateStatus` é `CLEAN`.
 4. Conversas obrigatórias resolvidas e revisões obrigatórias satisfeitas.
-5. Todos os checks relevantes concluídos com sucesso no SHA exato revisado (`gh run list` mostra o `headSha`). Com check em andamento, espere com `gh pr checks N --watch`.
+5. O check `resultado` concluído com sucesso no SHA exato revisado (`gh run list` mostra o `headSha`). No resumo do job, confira o que `mudancas` decidiu: cada job necessário está `validado` e só vale como "não necessário" o que `mudancas` dispensou. Check ausente ou em andamento não é sucesso: espere com `gh pr checks N --watch`.
 6. Proteções da branch satisfeitas e merge dentro do escopo autorizado pelo Iago.
 7. O SHA atual do head é igual ao SHA revisado e ao informado pelo Developer.
 
