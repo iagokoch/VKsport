@@ -24,6 +24,8 @@ arquivos=$(git diff --name-only --no-renames -z "$BASE" "$HEAD_REF" | tr '\0' '\
 while IFS= read -r arquivo; do
   case "$arquivo" in
     .github/*) backend=true; scripts=true ;;
+    # Um .sh dentro do backend também precisa de sh -n (job scripts), além da validação do backend.
+    backend/*.sh) backend=true; scripts=true ;;
     backend/*) backend=true ;;
     scripts/*) scripts=true ;;
     # .gitattributes pode mudar o fim de linha dos scripts; um .sh fora de scripts/ tem lugar desconhecido.

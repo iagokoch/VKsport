@@ -12,9 +12,10 @@ permissions:
   contents: read
 
 # Um push novo no PR cancela a execução anterior do mesmo PR; o `resultado` cancelado fica não verde só
-# para o SHA antigo. Em push na main nada é cancelado.
+# para o SHA antigo. Em push na main nada é cancelado: o grupo é por commit, porque num grupo compartilhado
+# o GitHub cancela a execução pendente quando entra outra, mesmo sem cancel-in-progress.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
