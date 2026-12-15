@@ -8,7 +8,7 @@
 #   evento.sh validar   (entrada: comentario<TAB>login<TAB>corpo_base64; ambiente: DONO REPO PR ESTADO RASCUNHO HEAD CURSOR)
 set -eu
 
-TIPOS="READY_FOR_REVIEW CHANGES_REQUESTED CI_FAILED FIXES_APPLIED MERGED BLOCKED"
+TIPOS="READY_FOR_REVIEW CHANGES_REQUESTED CI_FAILED FIXES_APPLIED APPROVED MERGED BLOCKED"
 TAB=$(printf '\t')
 AQUI=$(cd "$(dirname "$0")" && pwd)
 
@@ -19,7 +19,7 @@ tipo_conhecido() { case " $TIPOS " in *" $1 "*) return 0 ;; esac; return 1; }
 papel_coerente() {
   case "$1:$2" in
     READY_FOR_REVIEW:developer | FIXES_APPLIED:developer) return 0 ;;
-    CHANGES_REQUESTED:reviewer | CI_FAILED:reviewer | MERGED:reviewer) return 0 ;;
+    CHANGES_REQUESTED:reviewer | CI_FAILED:reviewer | APPROVED:reviewer | MERGED:reviewer) return 0 ;;
     BLOCKED:developer | BLOCKED:reviewer) return 0 ;;
   esac
   return 1
@@ -31,12 +31,13 @@ papel_coerente() {
 transicao_permitida() {
   case "$1:$2" in
     NENHUM:READY_FOR_REVIEW | NENHUM:BLOCKED) return 0 ;;
-    READY_FOR_REVIEW:CHANGES_REQUESTED | READY_FOR_REVIEW:CI_FAILED | READY_FOR_REVIEW:MERGED | READY_FOR_REVIEW:BLOCKED) return 0 ;;
+    READY_FOR_REVIEW:CHANGES_REQUESTED | READY_FOR_REVIEW:CI_FAILED | READY_FOR_REVIEW:APPROVED | READY_FOR_REVIEW:MERGED | READY_FOR_REVIEW:BLOCKED) return 0 ;;
     CHANGES_REQUESTED:FIXES_APPLIED | CHANGES_REQUESTED:BLOCKED) return 0 ;;
     CI_FAILED:FIXES_APPLIED | CI_FAILED:MERGED | CI_FAILED:BLOCKED) return 0 ;;
-    FIXES_APPLIED:CHANGES_REQUESTED | FIXES_APPLIED:CI_FAILED | FIXES_APPLIED:MERGED | FIXES_APPLIED:BLOCKED) return 0 ;;
+    FIXES_APPLIED:CHANGES_REQUESTED | FIXES_APPLIED:CI_FAILED | FIXES_APPLIED:APPROVED | FIXES_APPLIED:MERGED | FIXES_APPLIED:BLOCKED) return 0 ;;
+    APPROVED:MERGED | APPROVED:CI_FAILED | APPROVED:CHANGES_REQUESTED | APPROVED:BLOCKED) return 0 ;;
     BLOCKED:READY_FOR_REVIEW | BLOCKED:FIXES_APPLIED | BLOCKED:MERGED) return 0 ;;
-    READY_FOR_REVIEW:FIXES_APPLIED | FIXES_APPLIED:FIXES_APPLIED) [ "$3" != "$4" ] && return 0 ;;
+    READY_FOR_REVIEW:FIXES_APPLIED | FIXES_APPLIED:FIXES_APPLIED | APPROVED:FIXES_APPLIED) [ "$3" != "$4" ] && return 0 ;;
   esac
   return 1
 }
@@ -46,7 +47,7 @@ papel_da_vez() {
   case "$1" in
     READY_FOR_REVIEW | FIXES_APPLIED) echo reviewer ;;
     CHANGES_REQUESTED | CI_FAILED) echo developer ;;
-    BLOCKED) echo humano ;;
+    APPROVED | BLOCKED) echo humano ;;
     *) echo nenhum ;;
   esac
 }
@@ -56,7 +57,7 @@ motivo_de_obsolescencia() {
   case "$1" in
     READY_FOR_REVIEW | FIXES_APPLIED)
       { [ "$ESTADO" = OPEN ] && [ "$RASCUNHO" = false ] && [ "$2" = "$HEAD" ]; } || echo "PR fechado, em rascunho ou com SHA desatualizado" ;;
-    CHANGES_REQUESTED | CI_FAILED)
+    CHANGES_REQUESTED | CI_FAILED | APPROVED)
       { [ "$ESTADO" = OPEN ] && [ "$2" = "$HEAD" ]; } || echo "PR fechado ou SHA desatualizado" ;;
     MERGED)
       { [ "$ESTADO" = MERGED ] && [ "$2" = "$HEAD" ]; } || echo "o PR não consta como mergeado nesse SHA" ;;
