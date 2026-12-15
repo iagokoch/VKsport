@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/logos/svg/vk-sport-logo-horizontal-white-text.svg">
-  <img alt="VK Sport" src="brand/logos/svg/vk-sport-logo-horizontal-navy-text.svg" height="56">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/logos/svg/vk-sports-logo-horizontal-white-text.svg">
+  <img alt="VK Sports" src="brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg" height="56">
 </picture>
 
 [![backend](https://github.com/iagokoch/VKsport/actions/workflows/backend.yml/badge.svg)](https://github.com/iagokoch/VKsport/actions/workflows/backend.yml)
@@ -11,7 +11,7 @@ Sistema de reservas para arenas esportivas que alugam ambientes por horário: qu
 
 ## O que o sistema resolve
 
-Hoje, boa parte das arenas toma reservas por WhatsApp e ligação, com agenda em caderno ou planilha. Isso gera reserva em duplicidade, horário bloqueado sem pagamento e nenhum cadastro de clientes. O VK Sport troca isso por:
+Hoje, boa parte das arenas toma reservas por WhatsApp e ligação, com agenda em caderno ou planilha. Isso gera reserva em duplicidade, horário bloqueado sem pagamento e nenhum cadastro de clientes. O VK Sports troca isso por:
 
 - **Agenda única** para o balcão (dono e funcionário), pensada primeiro para o celular.
 - **Link público** em que o jogador vê o que está livre ou ocupado e reserva.
@@ -75,4 +75,4 @@ Para formatar o código: `sh ./mvnw spotless:apply`.
 
 ## Licença e marca
 
-Ver o arquivo `LICENSE`. O nome VK Sport e os arquivos em `brand/` não estão cobertos pela licença do código.
+Ver o arquivo `LICENSE`. O nome VK Sports e os arquivos em `brand/` não estão cobertos pela licença do código.
