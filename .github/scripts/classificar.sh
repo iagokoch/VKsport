@@ -26,8 +26,11 @@ while IFS= read -r arquivo; do
     .github/*) backend=true; scripts=true ;;
     backend/*) backend=true ;;
     scripts/*) scripts=true ;;
+    # .gitattributes pode mudar o fim de linha dos scripts; um .sh fora de scripts/ tem lugar desconhecido.
+    .gitattributes) scripts=true ;;
+    *.sh) backend=true; scripts=true ;;
     # Só documentação, marca e instruções dos agentes: nada a validar.
-    *.md | brand/* | LICENSE | .gitattributes | agents/*) ;;
+    *.md | brand/* | LICENSE | agents/*) ;;
     # Configuração ou caminho desconhecido: valida o backend.
     *) backend=true ;;
   esac
