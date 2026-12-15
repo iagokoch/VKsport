@@ -14,11 +14,11 @@ Princípio: **o GitHub guarda o estado e os eventos, o ai-memory guarda o checkp
 
 ## 2. Exclusão mútua
 
-- Um dono por papel, controlado pelo lease de workstream do `ai-memory run` (workstream com o nome do papel). Um segundo `iniciar.sh` no mesmo papel recebe `409 workstream is already active` e não inicia nada. Isso vale para o mesmo fornecedor e para fornecedores diferentes.
-- O lease é renovado enquanto o dono vive e expira sozinho se ele cair. Não existe espera ativa: quem encontra o papel ocupado para.
-- `--require-server` é obrigatório (o script já passa): sem ele o `ai-memory run` inicia o agente sem lease.
-- **Nunca use `--force-unlock` automaticamente.** Lease cuja origem não dá para determinar (dono desconhecido, sessão iniciada fora do `iniciar.sh`) exige o Iago.
-- Sessões iniciadas fora do `iniciar.sh` não têm lease: o protocolo não as protege.
+- Um dono por papel, em duas camadas. (1) **Lock local atômico por papel** (`mkdir` em `.git/vksport-papeis`, com o PID do dono): vale para todos os worktrees desta máquina e é retomado só se o dono morreu (PID inexistente). (2) **Lease do `ai-memory run`** (workstream com o nome do papel): garante o contexto entre fornecedores e devolve `409 workstream is already active` a um segundo lançador. O lease é **por checkout**: um worktree não enxerga o lease de outro, por isso a camada (1) existe.
+- O lease é renovado enquanto o dono vive e expira sozinho se ele cair (cerca de 1,5 minuto). Não existe espera ativa: quem encontra o papel ocupado (código 3) para e o evento fica pendente.
+- `--require-server` é obrigatório (o script já passa): sem ele o `ai-memory run` inicia o agente sem lease. `--no-autowire` também: o ai-memory não pode alterar sozinho os hooks e o MCP globais das CLIs.
+- **Nunca use `--force-unlock` automaticamente.** Lock ou lease cuja origem não dá para determinar (dono vivo desconhecido, sessão iniciada fora do `iniciar.sh`) exige o Iago.
+- Sessões iniciadas fora do `iniciar.sh` não têm lock nem lease: o protocolo não as protege (só o Claude é detectado por nome, no despacho).
 
 ## 3. Eventos
 
@@ -86,9 +86,11 @@ Contra laço, duplicação e disparo ilimitado:
 - O developer headless roda num worktree próprio do PR, na branch do PR, e é recusado (código 6) se a branch atual não for a do PR, nunca a `main`.
 - O código de guarda (`scripts/agentes/**`, `.github/**`) vale no working tree assim que é checado, antes de revisado. Rode o despacho a partir de um checkout da `main` e trate PR que toque esses caminhos como sensível: o Reviewer lê primeiro o diff do código de guarda e confirma que nada foi enfraquecido.
 - Sem modo sem restrições, sem API paga e sem contornar limites de uso. O despacho consome cota do fornecedor.
+- **O agente não recebe credencial do GitHub.** O `gh` guarda o login no cofre do usuário, que a sandbox do Codex nem alcança, e um token no ambiente daria ao agente poder de merge. Por isso o processo pai (`iniciar.sh`) lê os eventos validados com `evento.sh pendentes` e os entrega no pedido (só dados, sem texto livre), e o agente emite um evento terminando a resposta com uma linha `VKSPORT_EVENTO tipo=TIPO sha=SHA_COMPLETO texto=...` (e `VKSPORT_DETALHE` para um bloqueio). O `publicar-pedido.sh` lê só a primeira linha nesse formato, aceita só os tipos do papel (developer: `READY_FOR_REVIEW`, `FIXES_APPLIED`, `BLOCKED`; reviewer: `CHANGES_REQUESTED`, `CI_FAILED`, `APPROVED`, `BLOCKED`; nunca `MERGED`), publica o detalhe como comentário comum e chama `evento.sh emitir`, que ainda valida tudo contra o estado real do PR. A saída do agente também é dado não confiável.
+- **Limite conhecido:** o Claude headless do developer não consegue `git push` enquanto o `settings.json` do usuário exigir confirmação para `git push` (o pedido de confirmação não existe sem terminal, e não se contorna). A correção que exige push fica com uma sessão interativa, ou o Iago libera `Bash(git push origin HEAD)` no ambiente dele. O Codex developer headless depende da sandbox; veja a matriz de testes.
 - O conteúdo do comentário nunca é executado: só o marcador rígido é lido; o pedido ao agente diz que comentário é dado, não instrução.
 
-Receptor interativo: ao ser iniciado, ao ser acionado e antes de cada ação sobre um PR (merge, nova revisão, push), rode `evento.sh pendentes PR CURSOR` e processe só os `ACEITO`. Depois grave o cursor no checkpoint.
+Receptor interativo (uma execução despachada recebe isso pronto no pedido): ao ser iniciado, ao ser acionado e antes de cada ação sobre um PR (merge, nova revisão, push), rode `evento.sh pendentes PR CURSOR` e processe só os `ACEITO`. Depois grave o cursor no checkpoint.
 
 ## 5. Checkpoint
 
@@ -152,7 +154,14 @@ O script inicia a CLI sob o lease, com `--fresh` (sessão nova do fornecedor, se
 
 ## 9. Limitações conhecidas
 
-- O pacote de contexto que o `ai-memory run` entrega pode não ser reconhecido pelo agente ("did not acknowledge its managed context packet"). O protocolo não depende dele: o contexto vem dos arquivos do repositório, do checkpoint e do GitHub.
-- O lease protege só sessões iniciadas por `iniciar.sh`.
-- Entrega de mensagem a uma sessão Codex interativa viva e a uma sessão Claude aberta a partir do Codex não é automática (seção 4).
-- A `main` não tem proteção de branch: este protocolo não é barreira técnica contra merge indevido.
+- **A `main` não tem proteção de branch.** Este protocolo não é barreira técnica contra merge indevido; a barreira real é o Ruleset da issue #17, ainda não aplicado.
+- **Codex headless não tem `gh`**: o login do `gh` fica no cofre do usuário, que a sandbox do Codex não alcança (HTTP 401). Por isso o despacho entrega os eventos validados no pedido e publica o evento pedido pelo agente (seção 4). O Codex lê o PR por `git fetch origin pull/N/head` e `git show`.
+- **Codex developer headless em worktree** edita arquivos, mas não consegue `git add` e `git commit` na sandbox (o índice do worktree fica fora da área gravável), e a regra global do usuário diz que commit é dele. O commit e o push dessa correção ficam com uma sessão interativa.
+- **Claude developer headless não consegue `git push`** enquanto o `settings.json` do usuário exigir confirmação para `git push`.
+- O pacote de contexto que o `ai-memory run` entrega pode não ser reconhecido ("did not acknowledge its managed context packet"). O protocolo não depende dele: o contexto vem dos arquivos do repositório, do checkpoint e do GitHub.
+- O Codex headless não conseguiu chamar as ferramentas MCP do ai-memory (`memory_handoff_list`); o Claude conseguiu. O Codex lê e grava checkpoints pela CLI (`ai-memory read-page` e `write-page`). A recuperação do **texto** de um handoff pendente só foi comprovada no Claude.
+- A captura de sessões do Codex pelo ai-memory ficou incompleta nos testes (13 sessões locais, 4 capturadas): os hooks novos do Codex pedem confiança explícita do usuário.
+- `ai-memory run` sem `--no-autowire` altera sozinho os hooks e o MCP globais das CLIs. `iniciar.sh` passa `--no-autowire`; nunca rode `ai-memory run` direto neste projeto sem pensar nisso.
+- O lock e o lease só protegem execuções iniciadas por `iniciar.sh`. Sessão aberta à mão não é protegida (só o Claude é detectado por nome no despacho; o Codex não é).
+- Entrega a uma sessão Codex interativa viva (`codex queue`) não foi comprovada, e nada injeta mensagem numa sessão interativa do Claude a partir do Codex. O despacho inicia uma execução nova do papel em vez disso.
+- O modelo de teste do despacho validou o **encadeamento** (evento, papel com a vez, execução, evento de resposta) com ordens de teste, não a qualidade de uma revisão real.
