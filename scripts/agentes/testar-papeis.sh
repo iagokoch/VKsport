@@ -32,9 +32,16 @@ export PATH="$TMP/bin:$PATH" CHAMADAS="$TMP/chamadas" VKSPORT_PAPEIS="$TMP/papei
 verificar() { if printf '%s\n' "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "FALHA $1"; printf '%s\n' "$3" | sed 's/^/     /'; FALHAS=$((FALHAS + 1)); fi; }
 # Aqui a saída dos scripts é sempre capturada, e sem terminal o iniciar.sh recusa. As sessões interativas rodam numa
 # cópia em que o terminal está presente; a recusa é testada com o script real.
-mkdir "$TMP/terminal"; cp "$AQUI"/*.sh "$TMP/terminal/"
-printf 'headless_liberado() { return 1; }\nterminal_presente() { return 0; }\n' >"$TMP/terminal/headless.sh"
-iniciar() { sh "$TMP/terminal/iniciar.sh" "$@" 2>&1; }
+# Cada cópia é uma raiz de repositório: o iniciar.sh confere a proteção em .claude/ (testar-protecao.sh).
+export CLAUDE_CONFIG_DIR="$TMP/usuario"
+montar() {
+  mkdir -p "$TMP/$1/scripts/agentes" "$TMP/$1/.claude"
+  cp "$AQUI"/*.sh "$AQUI/validar-protecao.js" "$TMP/$1/scripts/agentes/"
+  cp "$AQUI/../../.claude/settings.json" "$TMP/$1/.claude/"
+}
+montar terminal; TERMINAL="$TMP/terminal/scripts/agentes"
+printf 'headless_liberado() { return 1; }\nterminal_presente() { return 0; }\n' >"$TERMINAL/headless.sh"
+iniciar() { sh "$TERMINAL/iniciar.sh" "$@" 2>&1; }
 . "$AQUI/barreira-teste.sh"
 
 iniciar developer claude >/dev/null
@@ -66,7 +73,7 @@ rm -r "$TMP/papeis/reviewer.lock"
 # ---------- Corrida no lock (issues #41 e #43). A barreira segura um lançador no ponto exato da janela e o teste
 # roda o outro nesse instante; o dono vencedor fica "rodando" (STUB_SEGURA) até o teste soltar. Nada depende de
 # quanto tempo as coisas demoram, só de condições que o teste espera existirem (esperar_ate, com limite).
-rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$TMP/terminal/iniciar.sh" "$@" >"$TMP/saida-preso" 2>&1; echo "codigo=$?" >>"$TMP/saida-preso" ) & }
+rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$TERMINAL/iniciar.sh" "$@" >"$TMP/saida-preso" 2>&1; echo "codigo=$?" >>"$TMP/saida-preso" ) & }
 chegou() { esperar_barreira && echo sim || echo nao; }
 execucoes() { grep -c '^run' "$CHAMADAS"; }
 preso_terminou() { esperar_ate 'grep -q codigo "$TMP/saida-preso"'; }
@@ -197,13 +204,13 @@ done
 verificar "saída redirecionada para arquivo: recusado" "^7 0$" "$codigo $(wc -l <"$CHAMADAS" | tr -d ' ')"
 
 # Fail-closed: sem as funções, ou sem o arquivo, nada é iniciado.
-mkdir "$TMP/copia"; cp "$AQUI"/*.sh "$TMP/copia/"
-: >"$TMP/copia/headless.sh"; : >"$CHAMADAS"
-verificar "headless.sh sem as funções: o headless é recusado" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
-verificar "headless.sh sem as funções: o interativo também" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude)"
-rm "$TMP/copia/headless.sh"
-verificar "sem o headless.sh: o headless falha" "codigo=[1-9]" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
-verificar "sem o headless.sh: o interativo falha" "codigo=[1-9]" "$(SCRIPTS="$TMP/copia" recusa developer claude)"
+montar copia; COPIA="$TMP/copia/scripts/agentes"
+: >"$COPIA/headless.sh"; : >"$CHAMADAS"
+verificar "headless.sh sem as funções: o headless é recusado" "codigo=7" "$(SCRIPTS="$COPIA" recusa developer claude --headless 7)"
+verificar "headless.sh sem as funções: o interativo também" "codigo=7" "$(SCRIPTS="$COPIA" recusa developer claude)"
+rm "$COPIA/headless.sh"
+verificar "sem o headless.sh: o headless falha" "codigo=[1-9]" "$(SCRIPTS="$COPIA" recusa developer claude --headless 7)"
+verificar "sem o headless.sh: o interativo falha" "codigo=[1-9]" "$(SCRIPTS="$COPIA" recusa developer claude)"
 verificar "sem as funções ou o arquivo: nada é iniciado" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
 
 # Worktree do developer headless: nunca reseta uma branch local com trabalho não enviado.
@@ -220,10 +227,11 @@ export VKSPORT_GH="$TMP/gh.sh" VKSPORT_EVENTO="$TMP/evento.sh"
 for fornecedor in claude codex; do (cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer "$fornecedor" --headless 7 >/dev/null 2>&1); done
 verificar "headless suspenso: nenhum worktree é criado" "^nao$" "$([ -e "$TMP/repo-worktrees" ] && echo sim || echo nao)"
 # O código de worktree continua no repositório para ser religado: é exercitado numa cópia com a suspensão retirada.
-mkdir "$TMP/liberado"; cp "$AQUI"/*.sh "$TMP/liberado/"; printf 'headless_liberado() { return 0; }\n' >"$TMP/liberado/headless.sh"
-headless() { (cd "$TMP/repo" && sh "$TMP/liberado/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
+montar liberado; printf 'headless_liberado() { return 0; }\n' >"$TMP/liberado/scripts/agentes/headless.sh"
+headless() { (cd "$TMP/repo" && sh "$TMP/liberado/scripts/agentes/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
 SAIDA=$(headless)
 verificar "worktree criado na branch do PR quando não há branch local" "codigo=0" "$SAIDA"
+verificar "o headless liberado também recebe a proteção" " --settings [^ ]*/\.claude/settings\.json " "$(cat "$CHAMADAS")"
 verificar "o worktree está na branch do PR" "^feat$" "$(git -C "$TMP/repo-worktrees/pr7" branch --show-current)"
 # a origem avança; o worktree existente é atualizado só por fast-forward
 git clone -q "$TMP/origem.git" "$TMP/outro" 2>/dev/null; git -C "$TMP/outro" config user.email t@t; git -C "$TMP/outro" config user.name t

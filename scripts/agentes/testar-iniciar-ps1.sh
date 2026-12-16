@@ -74,5 +74,14 @@ for papel in developer reviewer; do
   done
 done
 
+# A recusa por proteção inválida também chega ao PowerShell, de um caminho com espaço. Terminal presente, sem
+# .claude/ e sem atomico.sh: se a conferência deixasse de existir, o iniciar.sh pararia antes de qualquer agente.
+E="$TMP/com espaço/scripts/agentes"
+mkdir -p "$E"
+cp "$AQUI/iniciar.ps1" "$AQUI/iniciar.sh" "$AQUI/validar-protecao.js" "$E/"
+printf 'headless_liberado() { return 1; }\nterminal_presente() { return 0; }\n' >"$E/headless.sh"
+SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis" CLAUDE_CONFIG_DIR="$TMP/usuario"; ps "$(caminho "$E/iniciar.ps1")" developer claude 2>&1; echo "codigo=$?") )
+verificar "proteção ausente pelo PowerShell: sai com código 8" "codigo=8" "$SAIDA"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários do iniciar.ps1 passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }
