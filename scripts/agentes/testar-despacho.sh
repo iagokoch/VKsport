@@ -30,11 +30,17 @@ export VKSPORT_EVENTO="$TMP/evento.sh" VKSPORT_INICIAR="$TMP/iniciar.sh" VKSPORT
 export VKSPORT_SEM_AVISO=1 VKSPORT_IGNORAR_SESSOES_ABERTAS=1 VKSPORT_FORNECEDOR_REVIEWER=codex VKSPORT_FORNECEDOR_DEVELOPER=claude
 export VEZ_ARQUIVO="$TMP/vez" CHAMADAS="$TMP/chamadas"
 
+# O headless está suspenso no repositório (headless.sh). Os cenários de marca, falha e corrida rodam numa cópia com
+# a suspensão retirada; os de suspensão, no fim, usam o script real.
+mkdir "$TMP/liberado"; cp "$AQUI/despachar.sh" "$AQUI/atomico.sh" "$TMP/liberado/"
+printf 'headless_liberado() { return 0; }\n' >"$TMP/liberado/headless.sh"
+DESPACHAR="$TMP/liberado/despachar.sh"
+
 . "$AQUI/barreira-teste.sh"
 reiniciar() { rm -r "$TMP/marcas" "$TMP/segura" 2>/dev/null; : >"$TMP/chamadas"; unset STUB_STATUS STUB_RESPONDE STUB_SEGURA; }
 vez() { printf '%s\t%s\t5\t%s\taaaa\t%s\n' "$1" "$2" "$3" "$4" >"$VEZ_ARQUIVO"; }
 chamadas() { wc -l <"$TMP/chamadas" | tr -d ' '; }
-rodar() { sh "$AQUI/despachar.sh" "$@" 2>&1; }
+rodar() { sh "$DESPACHAR" "$@" 2>&1; }
 verificar() { # nome  esperado_em_texto  obtido
   if printf '%s\n' "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "FALHA $1"; printf '%s\n' "$3" | sed 's/^/     /'; FALHAS=$((FALHAS + 1)); fi
 }
@@ -113,7 +119,7 @@ verificar "marca velha: o evento é retentado" "^1$" "$(chamadas)"
 # ---------- Corrida na marca (issue #41). A barreira segura um despacho no ponto exato da janela e o teste roda o
 # outro nesse instante, então estes cenários não dependem de timing. Os de janela e de recuperação falham no
 # código antigo (mkdir e depois pid; rm -r sem eleição do recuperador).
-rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$AQUI/despachar.sh" "$@" >"$TMP/saida-preso" 2>&1 ) & }
+rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$DESPACHAR" "$@" >"$TMP/saida-preso" 2>&1 ) & }
 preparar() { rm -r "$TMP/barreiras" 2>/dev/null; armar_barreira "$TMP/barreiras" "$1" "$2" "$3"; }
 chegou() { esperar_barreira && echo sim || echo nao; }
 sobras() { ls -A "$TMP/marcas" | grep -c "^$1"; }
@@ -214,31 +220,54 @@ verificar "sem mv -T: sai com 127 (comando indisponível)" "codigo=127" "$SAIDA"
 verificar "sem mv -T: ninguém é iniciado" "^0$" "$(chamadas)"
 verificar "sem mv -T: nenhuma marca nem sobra é criada" "^0$" "$(ls -A "$TMP/marcas" | wc -l | tr -d ' ')"
 
-# Codex headless suspenso: o iniciar.sh sai com 7. Não é sucesso nem falha do evento, que continua pendente.
+# ---------- Execução headless suspensa: o script real não inicia ninguém, não marca e não conta falha.
 # (O reviewer está configurado com codex e o developer com claude.)
-reiniciar; vez reviewer READY_FOR_REVIEW e23 1; STUB_STATUS=7; export STUB_STATUS
-SAIDA=$(rodar 7; echo "codigo=$?")
-verificar "suspenso: a mensagem diz que o evento fica pendente e precisa do Iago" "Codex headless suspenso: evento e23 pendente, precisa do Iago" "$SAIDA"
-verificar "suspenso: sai com código 7 (não é sucesso)" "codigo=7" "$SAIDA"
-verificar "suspenso: o papel é chamado uma vez só, sem nova tentativa" "^1$" "$(chamadas)"
-verificar "suspenso: não fica marca nem resultado" "^0$" "$(sobras 'pr7-')"
-verificar "suspenso: nenhuma falha é contada" "^0$" "$(sobras falhas-)"
-rodar 7 >/dev/null
-verificar "suspenso: repetir não esgota o teto de falhas" "codigo=7" "$(rodar 7; echo "codigo=$?")"
-unset STUB_STATUS; STUB_RESPONDE=1; export STUB_RESPONDE; : >"$TMP/chamadas"
-VKSPORT_FORNECEDOR_REVIEWER=claude sh "$AQUI/despachar.sh" 7 >/dev/null 2>&1
-verificar "suspenso: o evento segue pendente e outro fornecedor o processa" "^reviewer claude --headless 7$" "$(cat "$TMP/chamadas")"
-verificar "suspenso: depois disso termina executado" "executado" "$(cat "$TMP/marcas/pr7-e23/resultado" 2>/dev/null)"
+DESPACHAR="$AQUI/despachar.sh"
+for caso in "reviewer READY_FOR_REVIEW" "developer CHANGES_REQUESTED"; do
+  papel=${caso% *} tipo=${caso#* }
+  reiniciar; vez "$papel" "$tipo" e23 1
+  SAIDA=$(rodar 7; echo "codigo=$?")
+  verificar "suspenso ($papel): o evento fica pendente e precisa do Iago" "execução headless suspensa: evento e23 \($tipo\) pendente, precisa do Iago" "$SAIDA"
+  verificar "suspenso ($papel): sai com código 7 (não é sucesso)" "codigo=7" "$SAIDA"
+  verificar "suspenso ($papel): repetir continua 7, sem esgotar o teto de falhas" "codigo=7" "$(rodar 7 >/dev/null; rodar 7; echo "codigo=$?")"
+  verificar "suspenso ($papel): ninguém é iniciado" "^0$" "$(chamadas)"
+  verificar "suspenso ($papel): não fica marca nem resultado" "^0$" "$(sobras 'pr7-')"
+  verificar "suspenso ($papel): nenhuma falha é contada" "^0$" "$(sobras falhas-)"
+done
+STUB_RESPONDE=1; export STUB_RESPONDE
+sh "$TMP/liberado/despachar.sh" 7 >/dev/null 2>&1
+verificar "suspenso: o evento segue pendente e é processado quando liberado" "^developer claude --headless 7$" "$(cat "$TMP/chamadas")"
+verificar "suspenso: depois de liberado termina executado" "executado" "$(cat "$TMP/marcas/pr7-e23/resultado" 2>/dev/null)"
 
-reiniciar; vez reviewer READY_FOR_REVIEW e24 1; STUB_STATUS=7; export STUB_STATUS
+reiniciar; vez reviewer READY_FOR_REVIEW e24 1
+SAIDA=$(rodar --status 7; echo "codigo=$?")
+verificar "--status suspenso: informa a suspensão" "execução headless suspensa" "$SAIDA"
+verificar "--status suspenso: mostra a vez pendente" "reviewer \(codex\).*evento e24.*pendente" "$SAIDA"
+verificar "--status suspenso: não diz que despacharia" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c despacharia)"
+verificar "--status suspenso: é consulta, sai com 0" "codigo=0" "$SAIDA"
+verificar "--status suspenso: não inicia nem marca" "^0 0$" "$(chamadas) $(sobras 'pr7-')"
+vez humano APPROVED e25 1
+verificar "--status suspenso: informa também quando a vez é de um humano" "execução headless suspensa" "$(rodar --status 7)"
+
+reiniciar; vez reviewer READY_FOR_REVIEW e26 1
 mkdir -p "$TMP/bin-gh"; printf '#!/bin/sh\necho "$*" >>"%s"\n' "$TMP/avisos" >"$TMP/bin-gh/gh"; chmod +x "$TMP/bin-gh/gh"
 : >"$TMP/avisos"
+(PATH="$TMP/bin-gh:$PATH" VKSPORT_SEM_AVISO= rodar --status 7 >/dev/null)
+verificar "suspenso: --status não comenta no PR" "^0$" "$(wc -l <"$TMP/avisos" | tr -d ' ')"
 for n in 1 2; do (PATH="$TMP/bin-gh:$PATH" VKSPORT_SEM_AVISO= rodar 7 >/dev/null); done
 verificar "suspenso: avisa no PR uma vez só" "^1$" "$(wc -l <"$TMP/avisos" | tr -d ' ')"
-verificar "suspenso: o aviso é um comentário comum que pede o Iago" "^pr comment 7 .*suspenso.*Precisa do Iago" "$(cat "$TMP/avisos")"
+verificar "suspenso: o aviso é um comentário comum que pede o Iago" "^pr comment 7 .*headless está suspensa.*Precisa do Iago" "$(cat "$TMP/avisos")"
 
-reiniciar; vez developer CHANGES_REQUESTED e25 1; STUB_STATUS=7; export STUB_STATUS
-verificar "código 7 de outro fornecedor é falha comum" "falha 1 de 2" "$(rodar 7)"
+# Sessão interativa aberta: o evento fica para ela, sem comentário no PR.
+: >"$TMP/avisos"; rm -r "$TMP/marcas"
+SAIDA=$(PATH="$TMP/bin:$TMP/bin-gh:$PATH" VKSPORT_IGNORAR_SESSOES_ABERTAS= VKSPORT_SEM_AVISO= rodar 7; echo "codigo=$?")
+verificar "suspenso com sessão aberta: o evento fica para ela" "tem sessão aberta" "$SAIDA"
+verificar "suspenso com sessão aberta: sai com 0" "codigo=0" "$SAIDA"
+verificar "suspenso com sessão aberta: não comenta no PR" "^0$" "$(wc -l <"$TMP/avisos" | tr -d ' ')"
+
+DESPACHAR="$TMP/liberado/despachar.sh"
+reiniciar; vez reviewer READY_FOR_REVIEW e27 1; STUB_STATUS=7; export STUB_STATUS
+verificar "liberado: um código 7 do agente é falha comum" "falha 1 de 2" "$(rodar 7)"
 unset STUB_STATUS
 
 echo

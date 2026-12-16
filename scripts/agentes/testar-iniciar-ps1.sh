@@ -62,11 +62,15 @@ verificar "bash que existe mas não inicia: a mensagem diz isso" "Nao consegui i
 verificar "bash que não inicia: não aciona o xdg-open" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'xdg-open')"
 verificar "bash que não inicia nunca vira sucesso" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'codigo=0')"
 
-# A recusa do Codex headless chega ao PowerShell. O iniciar.sh é o real, copiado sozinho: se a recusa deixasse
-# de existir, ele pararia na falta do atomico.sh, antes de iniciar qualquer agente.
-cp "$AQUI/iniciar.sh" "$TMP/w/iniciar.sh"
-SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis"; ps "$(caminho "$TMP/w/iniciar.ps1")" reviewer codex --headless 7 2>&1; echo "codigo=$?") )
-verificar "codex headless pelo PowerShell: sai com código 7" "codigo=7" "$SAIDA"
+# A recusa do headless chega ao PowerShell. iniciar.sh e headless.sh são os reais, copiados sem o atomico.sh: se a
+# recusa deixasse de existir, o iniciar.sh pararia na falta dele, antes de iniciar qualquer agente.
+cp "$AQUI/iniciar.sh" "$AQUI/headless.sh" "$TMP/w/"
+for papel in developer reviewer; do
+  for fornecedor in claude codex; do
+    SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis"; ps "$(caminho "$TMP/w/iniciar.ps1")" "$papel" "$fornecedor" --headless 7 2>&1; echo "codigo=$?") )
+    verificar "headless $papel/$fornecedor pelo PowerShell: sai com código 7" "codigo=7" "$SAIDA"
+  done
+done
 
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários do iniciar.ps1 passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }

@@ -9,7 +9,7 @@
 # máquina (o lease do ai-memory é por checkout e não enxerga outro worktree); (2) o lease do ai-memory.
 # Execução não interativa NÃO fala com uma sessão aberta: ela só inicia uma sessão nova do papel, e só
 # se o papel estiver livre. Se estiver ocupado, sai com código 3 e o evento fica pendente.
-# O Codex headless está suspenso (issue #36): sai com código 7 sem iniciar nada. O Codex interativo segue.
+# A execução headless está suspensa (headless.sh): sai com código 7 sem iniciar nada. A interativa segue.
 #
 # Ambiente opcional (testes e worktrees): VKSPORT_DIR (pasta onde o agente roda), VKSPORT_PROJETO
 # (projeto descartável do ai-memory), VKSPORT_PEDIDO_EXTRA, VKSPORT_MODELO_CLAUDE,
@@ -26,10 +26,13 @@ PAPEL=$1 FORNECEDOR=$2
 case "$PAPEL" in developer | reviewer) ;; *) uso ;; esac
 case "$FORNECEDOR" in claude | codex) ;; *) uso ;; esac
 
-# Antes de qualquer lock, lease, gh ou worktree. Sem variável para religar.
-if [ "$FORNECEDOR" = codex ] && [ "${3:-}" = --headless ]; then
-  echo "recusado: o Codex headless está suspenso (issue #36); nada foi iniciado e o evento continua pendente" >&2
-  exit 7
+# Antes de qualquer lock, lease, gh ou worktree.
+if [ "${3:-}" = --headless ]; then
+  . "$AQUI/headless.sh"
+  if ! headless_liberado; then
+    echo "recusado: a execução headless está suspensa (issue #36); nada foi iniciado e o evento continua pendente" >&2
+    exit 7
+  fi
 fi
 
 # Impede sessão recursiva: um agente iniciado por despacho não despacha outro.

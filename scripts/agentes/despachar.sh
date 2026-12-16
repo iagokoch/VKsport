@@ -11,6 +11,8 @@
 # A marca só fica visível completa, com o pid do dono dentro (publicar_marca: mv -T, GNU, atômico). A de um
 # dono morto é recolhida por um único mv -T para .recolhida-*, que é ao mesmo tempo a eleição e a remoção
 # (ver o laço); sem mv -T o script para antes de mexer em qualquer marca (atomico.sh).
+# Com a execução headless suspensa (headless.sh) nada é iniciado nem marcado: o evento fica pendente e o script
+# sai com código 7.
 # Para refazer à mão um evento já marcado: rm -r .git/vksport-despachos/pr<PR>-<ID do evento>.
 # Ambiente de teste: VKSPORT_EVENTO, VKSPORT_INICIAR, VKSPORT_MARCAS, VKSPORT_SEM_AVISO.
 set -eu
@@ -37,6 +39,7 @@ case "$PR" in '' | *[!0-9]*) echo "uso: despachar.sh [--fundo|--status] PR" >&2;
 MARCAS=${VKSPORT_MARCAS:-$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-despachos}
 mkdir -p "$MARCAS"
 . "$AQUI/atomico.sh"
+. "$AQUI/headless.sh"
 exigir_mv_t "$MARCAS"
 registrar() { echo "$(date -u +%FT%TZ) pr$PR: $*"; }
 
@@ -45,6 +48,8 @@ if [ "$MODO" = fundo ]; then
   echo "despacho do PR $PR em segundo plano; log em $MARCAS/pr$PR.log"
   exit 0
 fi
+
+[ "$MODO" != status ] || headless_liberado || registrar "execução headless suspensa: nada é despachado"
 
 # Avisa no PR (comentário comum, não é evento) que o despacho parou e precisa do Iago, uma vez por motivo.
 avisar_pr() {
@@ -173,12 +178,23 @@ while :; do
   fi
   alvo=$(fornecedor_do_papel "$papel")
   if [ "$MODO" = status ]; then
-    registrar "despacharia $papel ($alvo) para o evento $id ($tipo)"
+    if headless_liberado; then
+      registrar "despacharia $papel ($alvo) para o evento $id ($tipo)"
+    else
+      registrar "a vez é de $papel ($alvo): evento $id ($tipo) pendente"
+    fi
     exit 0
   fi
   if sessao_aberta "$papel"; then
     registrar "$papel tem sessão aberta: evento $id ($tipo) pendente para ela, nada iniciado"
     exit 0
+  fi
+
+  # Sem marca e sem falha contada: não é sucesso nem falha do evento, que continua pendente.
+  if ! headless_liberado; then
+    registrar "execução headless suspensa: evento $id ($tipo) pendente, precisa do Iago"
+    avisar_pr suspenso "a execução headless está suspensa e o evento $tipo continua pendente"
+    exit 7
   fi
 
   if ! publicar_marca; then
@@ -189,15 +205,9 @@ while :; do
   registrar "despachando $papel ($alvo) para o evento $id ($tipo)"
   status=0
   sh "$INICIAR" "$papel" "$alvo" --headless "$PR" || status=$?
-  case "$status:$alvo" in
-    0:*) ;;
-    3:*) rm -r "$marca"; registrar "papel $papel ocupado (lease): evento $id pendente, tente de novo quando o papel estiver livre"; exit 0 ;;
-    # Recusa do iniciar.sh, não falha do evento: sem marca e sem contar falha, mas sem sair como sucesso.
-    7:codex)
-      rm -r "$marca"
-      registrar "Codex headless suspenso: evento $id pendente, precisa do Iago"
-      avisar_pr suspenso "o Codex headless está suspenso e o evento $tipo continua pendente"
-      exit 7 ;;
+  case "$status" in
+    0) ;;
+    3) rm -r "$marca"; registrar "papel $papel ocupado (lease): evento $id pendente, tente de novo quando o papel estiver livre"; exit 0 ;;
     *) falhou "execução de $papel falhou (código $status)"; exit "$status" ;;
   esac
   # Terminou sem erro: só conta como processado se surgiu um evento de resposta.
