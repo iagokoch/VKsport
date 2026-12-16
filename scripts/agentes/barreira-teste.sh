@@ -54,3 +54,15 @@ esperar_barreira() {
   [ -e "$BARREIRA_DIR/chegou" ]
 }
 soltar_barreira() { : >"$BARREIRA_DIR/liberar"; }
+
+# Espera até o comando $1 dar certo (no máximo ~$2 consultas de 50 ms; padrão 400, ~20 s). É espera por uma
+# CONDIÇÃO, não por uma duração: o teste só segue quando o estado que ele precisa existe, e o limite apenas
+# impede um teste quebrado de travar para sempre (aí a verificação seguinte falha, e alto).
+esperar_ate() {
+  tentativas=0
+  until eval "$1"; do
+    tentativas=$((tentativas + 1))
+    [ "$tentativas" -lt "${2:-400}" ] || return 1
+    sleep 0.05
+  done
+}
