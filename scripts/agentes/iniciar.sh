@@ -11,6 +11,9 @@
 # se o papel estiver livre. Se estiver ocupado, sai com código 3 e o evento fica pendente.
 # A execução headless está suspensa (headless.sh): sai com código 7 sem iniciar nada. A interativa segue, e só
 # num terminal: sem ele também sai com 7.
+# Antes de iniciar qualquer agente, o validar-protecao.js confere o .claude/settings.json desta raiz (conectores,
+# servidores MCP e ferramentas negadas); se não conferir, sai com código 8. O Claude recebe o arquivo por
+# --settings, então a proteção vale mesmo quando o diretório de trabalho não é a raiz, que não muda.
 #
 # Ambiente opcional (testes e worktrees): VKSPORT_DIR (pasta onde o agente roda), VKSPORT_PROJETO
 # (projeto descartável do ai-memory), VKSPORT_PEDIDO_EXTRA, VKSPORT_MODELO_CLAUDE,
@@ -43,6 +46,37 @@ fi
 if [ -n "${VKSPORT_DESPACHO:-}" ]; then
   echo "recusado: já estamos dentro de um despacho" >&2
   exit 4
+fi
+
+# Os programas nativos do Windows não entendem o caminho /d/... do Git Bash.
+caminho_nativo() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+RAIZ_PROTECAO=$(cd "$AQUI/../.." && pwd)
+PROTECAO=$(caminho_nativo "$RAIZ_PROTECAO/.claude/settings.json")
+
+# O Claude soma a lista de servidores MCP de todos os settings: além do arquivo da proteção, são conferidos os
+# settings que ele pode carregar da pasta onde o agente roda, do topo do git dela, do checkout principal e do
+# usuário. Qualquer falha, inclusive do node, recusa.
+validar_protecao() {
+  pasta=${VKSPORT_DIR:-$PWD}
+  topo=$(git -C "$pasta" rev-parse --show-toplevel 2>/dev/null) || topo=$pasta
+  comum=$(cd "$pasta" && git rev-parse --git-common-dir 2>/dev/null) || comum=
+  principal=$pasta
+  [ -z "$comum" ] || principal=$(cd "$pasta" && cd "$comum/.." && pwd)
+  set -- "$RAIZ_PROTECAO/.claude/settings.local.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+  for local_de_settings in "$pasta" "$topo" "$principal"; do
+    set -- "$@" "$local_de_settings/.claude/settings.json" "$local_de_settings/.claude/settings.local.json"
+  done
+  restantes=$#
+  while [ "$restantes" -gt 0 ]; do
+    set -- "$@" "$(caminho_nativo "$1")"
+    shift
+    restantes=$((restantes - 1))
+  done
+  node "$(caminho_nativo "$AQUI/validar-protecao.js")" "$PROTECAO" "$@"
+}
+if ! validar_protecao; then
+  echo "recusado: a proteção da sessão não foi confirmada; nada foi iniciado" >&2
+  exit 8
 fi
 
 # Lock local por papel, com o PID do dono. Dono vivo: papel ocupado. Dono morto: o lock é recolhido.
@@ -112,8 +146,10 @@ calcular_base() {
 
 if [ "${3:-}" != "--headless" ]; then
   calcular_base
+  # O Codex não lê .claude/: está fora de uso no projeto por regra (agents/protocolo.md), não por bloqueio.
+  if [ "$FORNECEDOR" = claude ]; then set -- claude --settings "$PROTECAO"; else set -- "$FORNECEDOR"; fi
   # shellcheck disable=SC2086
-  ai-memory run $BASE "$FORNECEDOR" "$LEITURA"
+  ai-memory run $BASE "$@" "$LEITURA"
   exit $?
 fi
 
@@ -173,7 +209,7 @@ if [ "$PAPEL" = developer ] && [ -n "${VKSPORT_PERMITIR_PUSH:-}" ]; then
 else
   NEGADO="$NEGADO,Bash(git push *)"
 fi
-set -- claude -p --allowedTools "$PERMITIDO" --disallowedTools "$NEGADO"
+set -- claude -p --settings "$PROTECAO" --allowedTools "$PERMITIDO" --disallowedTools "$NEGADO"
 [ -z "${VKSPORT_MODELO_CLAUDE:-}" ] || set -- "$@" --model "$VKSPORT_MODELO_CLAUDE"
 # O "--" é obrigatório: as opções acima aceitam vários valores e engoliriam o pedido.
 set -- "$@" --
