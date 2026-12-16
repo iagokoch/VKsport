@@ -5,6 +5,9 @@ set -u
 # O teste não herda o ambiente git do shell: um GIT_DIR (ou parecido) sobrando fazia todo cenário de git falhar
 # com "fatal: not a git repository" (reproduzido: exatamente os 5 cenários de worktree).
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX
+# Nem a conversão de caminhos desligada (Git Bash): com MSYS_NO_PATHCONV ou MSYS2_ARG_CONV_EXCL o git nativo do
+# Windows cria os repositórios de teste em outro /tmp que o do sh. Vale só para este processo e os filhos dele.
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 AQUI=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -r "$TMP"' EXIT
