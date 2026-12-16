@@ -30,7 +30,11 @@ chmod +x "$TMP/bin/ai-memory"
 export PATH="$TMP/bin:$PATH" CHAMADAS="$TMP/chamadas" VKSPORT_PAPEIS="$TMP/papeis"
 : >"$CHAMADAS"
 verificar() { if printf '%s\n' "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "FALHA $1"; printf '%s\n' "$3" | sed 's/^/     /'; FALHAS=$((FALHAS + 1)); fi; }
-iniciar() { sh "$AQUI/iniciar.sh" "$@" 2>&1; }
+# Aqui a saída dos scripts é sempre capturada, e sem terminal o iniciar.sh recusa. As sessões interativas rodam numa
+# cópia em que o terminal está presente; a recusa é testada com o script real.
+mkdir "$TMP/terminal"; cp "$AQUI"/*.sh "$TMP/terminal/"
+printf 'headless_liberado() { return 1; }\nterminal_presente() { return 0; }\n' >"$TMP/terminal/headless.sh"
+iniciar() { sh "$TMP/terminal/iniciar.sh" "$@" 2>&1; }
 . "$AQUI/barreira-teste.sh"
 
 iniciar developer claude >/dev/null
@@ -62,7 +66,7 @@ rm -r "$TMP/papeis/reviewer.lock"
 # ---------- Corrida no lock (issues #41 e #43). A barreira segura um lançador no ponto exato da janela e o teste
 # roda o outro nesse instante; o dono vencedor fica "rodando" (STUB_SEGURA) até o teste soltar. Nada depende de
 # quanto tempo as coisas demoram, só de condições que o teste espera existirem (esperar_ate, com limite).
-rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$AQUI/iniciar.sh" "$@" >"$TMP/saida-preso" 2>&1; echo "codigo=$?" >>"$TMP/saida-preso" ) & }
+rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$TMP/terminal/iniciar.sh" "$@" >"$TMP/saida-preso" 2>&1; echo "codigo=$?" >>"$TMP/saida-preso" ) & }
 chegou() { esperar_barreira && echo sim || echo nao; }
 execucoes() { grep -c '^run' "$CHAMADAS"; }
 preso_terminou() { esperar_ate 'grep -q codigo "$TMP/saida-preso"'; }
@@ -179,14 +183,28 @@ for papel in developer reviewer; do
   done
 done
 
-# Fail-closed: sem a função, ou sem o arquivo, o headless não inicia nada; o interativo não depende dele.
+# Sem --headless e sem terminal na saída (capturada, em pipe ou redirecionada): recusado do mesmo jeito.
+for papel in developer reviewer; do
+  for fornecedor in claude codex; do
+    : >"$CHAMADAS"
+    SAIDA=$(recusa "$papel" "$fornecedor")
+    verificar "sem terminal $papel/$fornecedor: sai com código 7" "codigo=7" "$SAIDA"
+    verificar "sem terminal $papel/$fornecedor: não toca no ai-memory" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
+    verificar "sem terminal $papel/$fornecedor: nem cria a pasta de locks" "^nao$" "$([ -e "$TMP/papeis-suspenso" ] && echo sim || echo nao)"
+  done
+done
+: >"$CHAMADAS"; codigo=0; sh "$AQUI/iniciar.sh" developer claude >"$TMP/redirecionada" 2>&1 || codigo=$?
+verificar "saída redirecionada para arquivo: recusado" "^7 0$" "$codigo $(wc -l <"$CHAMADAS" | tr -d ' ')"
+
+# Fail-closed: sem as funções, ou sem o arquivo, nada é iniciado.
 mkdir "$TMP/copia"; cp "$AQUI"/*.sh "$TMP/copia/"
 : >"$TMP/copia/headless.sh"; : >"$CHAMADAS"
-verificar "headless.sh sem a função: recusa com 7" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
+verificar "headless.sh sem as funções: o headless é recusado" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
+verificar "headless.sh sem as funções: o interativo também" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude)"
 rm "$TMP/copia/headless.sh"
 verificar "sem o headless.sh: o headless falha" "codigo=[1-9]" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
-verificar "sem a função ou o arquivo: nada é iniciado" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
-verificar "sem o headless.sh: o interativo continua" "codigo=0" "$(sh "$TMP/copia/iniciar.sh" developer claude 2>&1; echo "codigo=$?")"
+verificar "sem o headless.sh: o interativo falha" "codigo=[1-9]" "$(SCRIPTS="$TMP/copia" recusa developer claude)"
+verificar "sem as funções ou o arquivo: nada é iniciado" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
 
 # Worktree do developer headless: nunca reseta uma branch local com trabalho não enviado.
 git init -q --bare "$TMP/origem.git"

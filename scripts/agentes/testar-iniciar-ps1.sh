@@ -69,6 +69,8 @@ for papel in developer reviewer; do
   for fornecedor in claude codex; do
     SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis"; ps "$(caminho "$TMP/w/iniciar.ps1")" "$papel" "$fornecedor" --headless 7 2>&1; echo "codigo=$?") )
     verificar "headless $papel/$fornecedor pelo PowerShell: sai com código 7" "codigo=7" "$SAIDA"
+    SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis"; ps "$(caminho "$TMP/w/iniciar.ps1")" "$papel" "$fornecedor" 2>&1; echo "codigo=$?") )
+    verificar "sem terminal $papel/$fornecedor pelo PowerShell: sai com código 7" "codigo=7" "$SAIDA"
   done
 done
 
