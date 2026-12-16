@@ -37,6 +37,8 @@ fi
 # falha se o lock já existe. Sobras de quem morreu antes do mv (.novo-*) não são lock e ninguém as lê.
 PAPEIS=${VKSPORT_PAPEIS:-$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-papeis}
 mkdir -p "$PAPEIS"
+. "$AQUI/atomico.sh"
+exigir_mv_t "$PAPEIS"
 LOCK="$PAPEIS/$PAPEL.lock"
 publicar_lock() {
   # O mv -T substitui um diretório vazio (rename), e um lock vazio é o de uma versão antiga: não o tome.
@@ -55,10 +57,18 @@ adquirir_lock() {
   # perguntar ao Iago).
   case "$dono" in '' | *[!0-9]*) return 1 ;; esac
   if kill -0 "$dono" 2>/dev/null; then return 1; fi
-  # Dono morto: só um lançador o recolhe, o que criar o registro (pid e hora lidos do próprio lock numa
-  # leitura só); os outros recuam. Assim ninguém apaga o lock novo de quem venceu.
-  mkdir "$PAPEIS/.recolhido-$PAPEL-$(printf '%s' "$identidade" | tr -c '0-9a-z' '-')" 2>/dev/null || return 1
-  rm -r "$LOCK" 2>/dev/null || return 1
+  # Dono morto: só um lançador o recolhe, por um único mv -T do lock para um nome derivado da identidade do
+  # dono (pid e hora, lidos do próprio lock numa leitura só). O rename é ao mesmo tempo a eleição e a remoção:
+  # se quem recolhe morrer, o lock já saiu do lugar e o papel fica livre, sem registro preso. Um lançador
+  # atrasado falha no mv (o destino dessa identidade já existe) e recua, então nunca move o lock novo de quem venceu.
+  recolhido="$PAPEIS/.recolhido-$PAPEL-$(nome_da_identidade "$identidade")"
+  if ! mv -T "$LOCK" "$recolhido" 2>/dev/null; then
+    # A identidade ainda no lock é a mesma: o mv falhou por outro motivo, e não porque alguém recolheu.
+    if [ "$(cat "$LOCK/pid" 2>/dev/null || true)" = "$identidade" ]; then
+      echo "não consegui recolher o lock do dono morto de $PAPEL (o mv falhou; se $recolhido for sobra, apague-o)" >&2
+    fi
+    return 1
+  fi
   publicar_lock
 }
 if ! adquirir_lock; then
