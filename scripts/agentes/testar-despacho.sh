@@ -18,7 +18,9 @@ STUB
 cat >"$TMP/iniciar.sh" <<'STUB'
 #!/bin/sh
 echo "$1 $2 $3 $4" >>"$CHAMADAS"
-[ -z "${STUB_ESPERA:-}" ] || sleep "$STUB_ESPERA"
+# Enquanto o arquivo STUB_SEGURA existir o papel "continua rodando": o teste o apaga quando quiser, então a
+# sobreposição entre despachos é garantida e não esperada. O limite só impede um teste quebrado de travar.
+if [ -n "${STUB_SEGURA:-}" ]; then n=0; while [ -e "$STUB_SEGURA" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; fi
 if [ "${STUB_RESPONDE:-}" = 1 ]; then
   printf 'humano\tAPPROVED\t9\tresposta%s\taaaa\t1\n' "$(wc -l <"$CHAMADAS")" >"$VEZ_ARQUIVO"
 fi
@@ -28,7 +30,8 @@ export VKSPORT_EVENTO="$TMP/evento.sh" VKSPORT_INICIAR="$TMP/iniciar.sh" VKSPORT
 export VKSPORT_SEM_AVISO=1 VKSPORT_IGNORAR_SESSOES_ABERTAS=1 VKSPORT_FORNECEDOR_REVIEWER=codex VKSPORT_FORNECEDOR_DEVELOPER=claude
 export VEZ_ARQUIVO="$TMP/vez" CHAMADAS="$TMP/chamadas"
 
-reiniciar() { rm -r "$TMP/marcas" 2>/dev/null; : >"$TMP/chamadas"; unset STUB_STATUS STUB_RESPONDE STUB_ESPERA; }
+. "$AQUI/barreira-teste.sh"
+reiniciar() { rm -r "$TMP/marcas" "$TMP/segura" 2>/dev/null; : >"$TMP/chamadas"; unset STUB_STATUS STUB_RESPONDE STUB_SEGURA; }
 vez() { printf '%s\t%s\t5\t%s\taaaa\t%s\n' "$1" "$2" "$3" "$4" >"$VEZ_ARQUIVO"; }
 chamadas() { wc -l <"$TMP/chamadas" | tr -d ' '; }
 rodar() { sh "$AQUI/despachar.sh" "$@" 2>&1; }
@@ -82,10 +85,15 @@ mkdir -p "$TMP/marcas"; for n in 1 2 3 4 5 6; do mkdir "$TMP/marcas/pr7-antigo$n
 verificar "teto de despachos por PR" "limite de 6 despachos" "$(rodar 7)"
 verificar "teto de despachos: ninguém é iniciado" "^0$" "$(chamadas)"
 
-reiniciar; vez reviewer READY_FOR_REVIEW e9 1; STUB_ESPERA=1; export STUB_ESPERA
-for n in 1 2 3 4 5 6; do rodar 7 >/dev/null 2>&1 & done; wait
+# Seis despachos do mesmo evento. O papel do vencedor fica "rodando" (STUB_SEGURA) até os outros cinco terem
+# visto a marca dele e recuado, então a sobreposição é garantida, não esperada.
+reiniciar; vez reviewer READY_FOR_REVIEW e9 1; STUB_SEGURA="$TMP/segura"; export STUB_SEGURA; : >"$STUB_SEGURA"
+for n in 1 2 3 4 5 6; do rodar 7 >"$TMP/desp-$n" 2>&1 & done
+verificar "corrida: os outros cinco despachos veem a marca do vencedor e recuam" "^sim$" \
+  "$(esperar_ate 'test "$(cat "$TMP"/desp-* | grep -E -c "já despachado|já pegou")" -ge 5' && echo sim || echo nao)"
+rm "$STUB_SEGURA"; wait
 verificar "corrida: seis despachos simultâneos do mesmo evento iniciam o papel uma vez só" "^1$" "$(chamadas)"
-unset STUB_ESPERA
+unset STUB_SEGURA
 
 reiniciar; vez reviewer READY_FOR_REVIEW e10 1
 mkdir -p "$TMP/bin"; printf '#!/bin/sh\necho "[ { \\"name\\": \\"reviewer\\", \\"status\\": \\"idle\\" } ]"\n' >"$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
@@ -105,7 +113,6 @@ verificar "marca velha: o evento é retentado" "^1$" "$(chamadas)"
 # ---------- Corrida na marca (issue #41). A barreira segura um despacho no ponto exato da janela e o teste roda o
 # outro nesse instante, então estes cenários não dependem de timing. Os de janela e de recuperação falham no
 # código antigo (mkdir e depois pid; rm -r sem eleição do recuperador).
-. "$AQUI/barreira-teste.sh"
 rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$AQUI/despachar.sh" "$@" >"$TMP/saida-preso" 2>&1 ) & }
 preparar() { rm -r "$TMP/barreiras" 2>/dev/null; armar_barreira "$TMP/barreiras" "$1" "$2" "$3"; }
 chegou() { esperar_barreira && echo sim || echo nao; }
@@ -144,28 +151,41 @@ mkdir -p "$TMP/marcas/pr7-e16"; echo 99999999 >"$TMP/marcas/pr7-e16/pid"; echo T
 rodar 7 >/dev/null
 verificar "marca abandonada: recuperada e o evento é despachado" "^1$" "$(chamadas)"
 verificar "marca abandonada: a falha do dono morto é contada uma vez" "^1$" "$(cat "$TMP/marcas/falhas-pr7-e16")"
-verificar "marca abandonada: fica o registro da recuperação" "^1$" "$(sobras '\.recolhida-pr7-e16-')"
+verificar "marca abandonada: a marca do dono morto vai para o registro da recuperação" "^1$" "$(sobras '\.recolhida-pr7-e16-')"
+verificar "marca abandonada: o registro guarda o pid do dono morto" "^99999999$" "$(cat "$TMP"/marcas/.recolhida-pr7-e16-*/pid)"
 
-# Outro despacho já está recolhendo a mesma marca abandonada: este recua sem mexer em nada.
+# O recuperador morreu logo depois do mv (a marca já saiu do lugar, só o registro ficou): o evento não fica
+# preso. Antes, com o registro criado antes da remoção, a marca e o registro ficavam e ninguém mais recolhia.
+reiniciar; vez reviewer READY_FOR_REVIEW e21 1; STUB_RESPONDE=1; export STUB_RESPONDE
+mkdir -p "$TMP/marcas/.recolhida-pr7-e21-99999999"; echo 99999999 >"$TMP/marcas/.recolhida-pr7-e21-99999999/pid"
+rodar 7 >/dev/null
+verificar "recuperador que morreu depois do mv: o evento é despachado, não fica preso" "^1$" "$(chamadas)"
+verificar "recuperador que morreu depois do mv: termina executado" "executado" "$(cat "$TMP/marcas/pr7-e21/resultado" 2>/dev/null)"
+
+# Marca abandonada que não consegue ser recolhida (o destino da identidade já existe, por exemplo uma sobra de
+# versão antiga com o mesmo pid): para com uma mensagem que diz o que fazer, sem tratar como "outro recolheu".
 reiniciar; vez reviewer READY_FOR_REVIEW e17 1
 mkdir -p "$TMP/marcas/pr7-e17"; echo 99999999 >"$TMP/marcas/pr7-e17/pid"
-mkdir -p "$TMP/marcas/.recolhida-pr7-e17-99999999"
-verificar "recuperação em curso por outro despacho: recua" "já recolhe a marca abandonada" "$(rodar 7)"
-verificar "recuperação em curso por outro despacho: ninguém é iniciado" "^0$" "$(chamadas)"
-verificar "recuperação em curso por outro despacho: a marca fica" "^1$" "$(ls -d "$TMP/marcas/pr7-e17" | wc -l | tr -d ' ')"
-verificar "recuperação em curso por outro despacho: nenhuma falha é contada" "^0$" "$(sobras falhas-)"
+mkdir -p "$TMP/marcas/.recolhida-pr7-e17-99999999"; echo 99999999 >"$TMP/marcas/.recolhida-pr7-e17-99999999/pid"
+SAIDA=$(rodar 7; echo "codigo=$?")
+verificar "recolhimento impossível: a mensagem diz que não consegui e o que apagar" "não consegui recolher a marca abandonada.*apague-a" "$SAIDA"
+verificar "recolhimento impossível: sai com erro" "codigo=1" "$SAIDA"
+verificar "recolhimento impossível: ninguém é iniciado" "^0$" "$(chamadas)"
+verificar "recolhimento impossível: a marca fica" "^1$" "$(ls -d "$TMP/marcas/pr7-e17" | wc -l | tr -d ' ')"
+verificar "recolhimento impossível: nenhuma falha é contada" "^0$" "$(sobras falhas-)"
 
 # Dois recuperadores da mesma marca abandonada: o atrasado (parado na barreira, com a leitura antiga) não pode
-# apagar a marca nova do recuperador que venceu.
+# mover a marca nova do recuperador que venceu.
 reiniciar; vez reviewer READY_FOR_REVIEW e18 1; STUB_RESPONDE=1; export STUB_RESPONDE
 mkdir -p "$TMP/marcas/pr7-e18"; echo 99999999 >"$TMP/marcas/pr7-e18/pid"; echo T >"$TMP/marcas/pr7-e18/quando"
-preparar 'mkdir rm' '' '*/.recolhida-pr7-e18-* */pr7-e18'
+preparar mv '' '*/.recolhida-pr7-e18-*'
 rodar_preso 7
 verificar "recuperação concorrente: o recuperador atrasado chegou à barreira" "^sim$" "$(chegou)"
 rodar 7 >/dev/null
 soltar_barreira; wait
 verificar "recuperação concorrente: a marca do despacho que venceu continua e termina executada" "executado" "$(cat "$TMP/marcas/pr7-e18/resultado" 2>/dev/null)"
 verificar "recuperação concorrente: a falha do dono morto é contada uma vez" "^1$" "$(cat "$TMP/marcas/falhas-pr7-e18" 2>/dev/null)"
+verificar "recuperação concorrente: o recuperador atrasado recua" "já recolheu a marca abandonada" "$(cat "$TMP/saida-preso")"
 verificar "recuperação concorrente: o papel é iniciado uma vez só" "^1$" "$(chamadas)"
 
 # Dono ativo: a marca de um processo vivo nunca é tomada nem recuperada.
@@ -175,12 +195,24 @@ verificar "dono vivo: o evento conta como já despachado" "já despachado" "$(ro
 verificar "dono vivo: ninguém é iniciado" "^0$" "$(chamadas)"
 verificar "dono vivo: a marca fica" "^1$" "$(ls -d "$TMP/marcas/pr7-e19" | wc -l | tr -d ' ')"
 
-# Eventos diferentes (aqui, o mesmo evento em dois PRs) não se bloqueiam: cada um tem a sua marca.
-reiniciar; vez reviewer READY_FOR_REVIEW e20 1; STUB_ESPERA=1; STUB_RESPONDE=1; export STUB_ESPERA STUB_RESPONDE
-rodar 7 >/dev/null 2>&1 & rodar 8 >/dev/null 2>&1 & wait
-verificar "eventos diferentes: os dois são despachados" "^2$" "$(chamadas)"
-verificar "eventos diferentes: cada um tem a sua marca" "^2$" "$(sobras 'pr[78]-e20')"
-unset STUB_ESPERA STUB_RESPONDE
+# Eventos diferentes (aqui, o mesmo evento em dois PRs) não se bloqueiam. Os dois papéis ficam "rodando" ao
+# mesmo tempo (STUB_SEGURA): é a sobreposição garantida que prova que cada um tem a sua marca.
+reiniciar; vez reviewer READY_FOR_REVIEW e20 1; STUB_RESPONDE=1; STUB_SEGURA="$TMP/segura"; export STUB_RESPONDE STUB_SEGURA; : >"$STUB_SEGURA"
+rodar 7 >/dev/null 2>&1 & rodar 8 >/dev/null 2>&1 &
+verificar "eventos diferentes: os dois chegam ao papel ao mesmo tempo" "^sim$" "$(esperar_ate 'test "$(chamadas)" -eq 2' && echo sim || echo nao)"
+verificar "eventos diferentes: com os dois em andamento, cada um tem a sua marca" "^2$" "$(sobras 'pr[78]-e20')"
+rm "$STUB_SEGURA"; wait
+verificar "eventos diferentes: os dois terminam executados" "^2$" "$(cat "$TMP"/marcas/pr[78]-e20/resultado | grep -c executado)"
+unset STUB_RESPONDE STUB_SEGURA
+
+# Sem o mv -T do GNU (por exemplo no macOS) o despacho para antes de mexer em qualquer marca, dizendo por quê.
+reiniciar; vez reviewer READY_FOR_REVIEW e22 1
+mkdir -p "$TMP/semmvt"; printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-T" ] && { echo "mv: opção inválida -- T" >&2; exit 64; }; done\nexec "$REAL_MV" "$@"\n' >"$TMP/semmvt/mv"; chmod +x "$TMP/semmvt/mv"
+SAIDA=$(PATH="$TMP/semmvt:$PATH" rodar 7; echo "codigo=$?")
+verificar "sem mv -T: a mensagem diz que falta o mv -T do GNU" "não tem o mv -T do GNU coreutils" "$SAIDA"
+verificar "sem mv -T: sai com 127 (comando indisponível)" "codigo=127" "$SAIDA"
+verificar "sem mv -T: ninguém é iniciado" "^0$" "$(chamadas)"
+verificar "sem mv -T: nenhuma marca nem sobra é criada" "^0$" "$(ls -A "$TMP/marcas" | wc -l | tr -d ' ')"
 
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários de despacho passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }

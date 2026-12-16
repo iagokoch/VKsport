@@ -2,17 +2,25 @@
 # Simulação local da exclusão mútua do iniciar.sh, com um ai-memory de mentira: sem agente, sem rede.
 # Uso: sh scripts/agentes/testar-papeis.sh
 set -u
+# O teste não herda o ambiente git do shell: um GIT_DIR (ou parecido) sobrando fazia todo cenário de git falhar
+# com "fatal: not a git repository" (reproduzido: exatamente os 5 cenários de worktree).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX
 AQUI=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -r "$TMP"' EXIT
 FALHAS=0
 mkdir -p "$TMP/bin"
-# ai-memory de mentira: `workstreams` não lista nada; `run` demora STUB_ESPERA segundos e registra a chamada.
+# ai-memory de mentira: `workstreams` não lista nada; `run` registra a chamada e, enquanto o arquivo STUB_SEGURA
+# existir, "continua rodando": o teste o apaga quando quiser, então a sobreposição entre lançadores é garantida
+# e não esperada. O limite só impede um teste quebrado de travar para sempre.
 cat >"$TMP/bin/ai-memory" <<'STUB'
 #!/bin/sh
 case "$1" in
   workstreams) exit 0 ;;
-  run) echo "run $*" >>"$CHAMADAS"; sleep "${STUB_ESPERA:-0}"; exit "${STUB_STATUS:-0}" ;;
+  run)
+    echo "run $*" >>"$CHAMADAS"
+    if [ -n "${STUB_SEGURA:-}" ]; then n=0; while [ -e "$STUB_SEGURA" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; fi
+    exit "${STUB_STATUS:-0}" ;;
 esac
 STUB
 chmod +x "$TMP/bin/ai-memory"
@@ -20,18 +28,21 @@ export PATH="$TMP/bin:$PATH" CHAMADAS="$TMP/chamadas" VKSPORT_PAPEIS="$TMP/papei
 : >"$CHAMADAS"
 verificar() { if printf '%s\n' "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "FALHA $1"; printf '%s\n' "$3" | sed 's/^/     /'; FALHAS=$((FALHAS + 1)); fi; }
 iniciar() { sh "$AQUI/iniciar.sh" "$@" 2>&1; }
+. "$AQUI/barreira-teste.sh"
 
-STUB_ESPERA=0 iniciar developer claude >/dev/null
+iniciar developer claude >/dev/null
 verificar "papel livre: inicia e libera o lock ao terminar" "^0$" "$(ls "$TMP/papeis" | wc -l | tr -d ' ')"
 
-STUB_ESPERA=3 iniciar reviewer codex >/dev/null &
-sleep 1
+# O dono (reviewer) fica "rodando" até o teste soltar: o segundo lançador chega com o lock garantidamente ocupado.
+: >"$TMP/segura"
+( STUB_SEGURA="$TMP/segura" iniciar reviewer codex >/dev/null ) &
+esperar_ate '[ -s "$TMP/papeis/reviewer.lock/pid" ]'
 SAIDA=$(iniciar reviewer claude; echo "codigo=$?")
 verificar "mesmo papel já em execução: recusado com código 3" "codigo=3" "$SAIDA"
 verificar "mesmo papel ocupado: mensagem clara" "ocupado por outra execução" "$SAIDA"
-SAIDA=$(STUB_ESPERA=0 iniciar developer claude; echo "codigo=$?")
+SAIDA=$(iniciar developer claude; echo "codigo=$?")
 verificar "outro papel livre não é afetado" "codigo=0" "$SAIDA"
-wait
+rm "$TMP/segura"; wait
 verificar "depois que o dono termina o papel volta a ficar livre" "codigo=0" "$(iniciar reviewer claude; echo "codigo=$?")"
 
 # Lock deixado por um dono que morreu (PID que não existe) é retomado; nunca por --force-unlock.
@@ -45,28 +56,33 @@ SAIDA=$(iniciar reviewer codex; echo "codigo=$?")
 verificar "lock de dono vivo bloqueia" "codigo=3" "$SAIDA"
 rm -r "$TMP/papeis/reviewer.lock"
 
-# ---------- Corrida no lock (issue #41). A barreira segura um lançador no ponto exato da janela e o teste roda o
-# outro nesse instante, sem depender de timing. Os dois primeiros cenários falham no código antigo
-# (mkdir e depois pid; lock sem PID tratado como de dono morto).
-. "$AQUI/barreira-teste.sh"
+# ---------- Corrida no lock (issues #41 e #43). A barreira segura um lançador no ponto exato da janela e o teste
+# roda o outro nesse instante; o dono vencedor fica "rodando" (STUB_SEGURA) até o teste soltar. Nada depende de
+# quanto tempo as coisas demoram, só de condições que o teste espera existirem (esperar_ate, com limite).
 rodar_preso() { ( PATH="$BARREIRA_BIN:$PATH"; sh "$AQUI/iniciar.sh" "$@" >"$TMP/saida-preso" 2>&1; echo "codigo=$?" >>"$TMP/saida-preso" ) & }
 chegou() { esperar_barreira && echo sim || echo nao; }
 execucoes() { grep -c '^run' "$CHAMADAS"; }
-# Espera (até 10 s) o lock do papel ter um PID diferente de $1 (o de outro dono já gravou o seu).
-esperar_dono_novo() { n=0; while [ "$(cat "$TMP/papeis/$2.lock/pid" 2>/dev/null)" = "$1" ] || [ ! -s "$TMP/papeis/$2.lock/pid" ]; do
-    n=$((n + 1)); [ "$n" -lt 200 ] || return 1; sleep 0.05; done; }
+preso_terminou() { esperar_ate 'grep -q codigo "$TMP/saida-preso"'; }
+# Lê o lock do papel $2; se a identidade for não vazia e diferente de $1 (quem venceu já gravou a sua), guarda em
+# DONO_NOVO, numa leitura só. Leitura que falha ou vem vazia não conta como "novo dono": entre o [ -s ] e o cat
+# o vencedor pode mover o lock morto (foi o erro do teste antigo, que então seguia com o valor vazio).
+dono_novo() {
+  lido=$(cat "$TMP/papeis/$2.lock/pid" 2>/dev/null) || return 1
+  [ -n "$lido" ] && [ "$lido" != "$1" ] && DONO_NOVO=$lido
+}
 
 # Dono ativo durante a inicialização do lock: A para no meio de obter o lock (depois do mkdir no código antigo,
-# antes de publicar no novo); B começa nesse instante e segura o papel enquanto A é solto.
-rm -r "$TMP/papeis" "$TMP/barreiras" 2>/dev/null; : >"$CHAMADAS"
+# antes de publicar no novo); B começa nesse instante e segura o papel até A ser solto e recusar.
+rm -r "$TMP/papeis" "$TMP/barreiras" 2>/dev/null; : >"$CHAMADAS"; : >"$TMP/segura"
 armar_barreira "$TMP/barreiras" mv mkdir '*/developer.lock'
-STUB_ESPERA=0 rodar_preso developer claude
+rodar_preso developer claude
 verificar "janela do lock: o lançador chegou ao ponto da barreira" "^sim$" "$(chegou)"
-STUB_ESPERA=3 iniciar developer codex >/dev/null &
-esperar_dono_novo "" developer
-soltar_barreira; wait
-verificar "janela do lock: dois lançadores do mesmo papel iniciam uma execução só" "^1$" "$(execucoes)"
+( STUB_SEGURA="$TMP/segura" iniciar developer codex >/dev/null ) &
+esperar_ate '[ -s "$TMP/papeis/developer.lock/pid" ]'
+soltar_barreira; preso_terminou
 verificar "janela do lock: o lançador parado recusa com código 3" "codigo=3" "$(cat "$TMP/saida-preso")"
+rm "$TMP/segura"; wait
+verificar "janela do lock: dois lançadores do mesmo papel iniciam uma execução só" "^1$" "$(execucoes)"
 verificar "janela do lock: não sobra lock nem temporário" "^0$" "$(ls -A "$TMP/papeis" | wc -l | tr -d ' ')"
 
 # Lock sem PID (resto de versão antiga ou de falha): dono desconhecido, nunca tratado como morto.
@@ -79,26 +95,56 @@ verificar "lock sem PID: o lock continua" "^1$" "$(ls -d "$TMP/papeis/developer.
 rm -r "$TMP/papeis"; mkdir -p "$TMP/papeis/.novo-developer-abandonado"; echo "99999999 1" >"$TMP/papeis/.novo-developer-abandonado/pid"
 verificar "interrompido antes de publicar: o papel inicia" "codigo=0" "$(iniciar developer claude; echo "codigo=$?")"
 
-# Cinco lançadores recuperam ao mesmo tempo o lock de um dono morto: só um inicia, sem travar.
+# Lock de dono morto recolhido por um único mv: a identidade dele vai para o registro .recolhido-*.
 rm -r "$TMP/papeis"; mkdir -p "$TMP/papeis/developer.lock"; echo 99999999 >"$TMP/papeis/developer.lock/pid"; : >"$CHAMADAS"
-for n in 1 2 3 4 5; do STUB_ESPERA=1 iniciar developer claude >/dev/null & done; wait
+verificar "lock de dono morto: é recolhido e o papel inicia" "codigo=0" "$(iniciar developer claude; echo "codigo=$?")"
+verificar "lock de dono morto: o registro guarda o PID do dono morto" "^99999999$" "$(cat "$TMP"/papeis/.recolhido-developer-*/pid)"
+
+# O recuperador morreu logo depois do mv (o lock já saiu do lugar, só o registro ficou): o papel não fica preso.
+rm -r "$TMP/papeis"; mkdir -p "$TMP/papeis/.recolhido-developer-99999999"; echo 99999999 >"$TMP/papeis/.recolhido-developer-99999999/pid"
+verificar "recuperador que morreu depois do mv: o papel inicia, não fica preso" "codigo=0" "$(iniciar developer claude; echo "codigo=$?")"
+
+# Lock de dono morto que não consegue ser recolhido (o destino da identidade já existe): para com uma mensagem
+# que diz o que fazer, sem fingir que "outro recolheu".
+rm -r "$TMP/papeis"; mkdir -p "$TMP/papeis/developer.lock" "$TMP/papeis/.recolhido-developer-99999999"
+echo 99999999 >"$TMP/papeis/developer.lock/pid"; echo 99999999 >"$TMP/papeis/.recolhido-developer-99999999/pid"
+SAIDA=$(iniciar developer claude; echo "codigo=$?")
+verificar "recolhimento impossível: a mensagem diz que não consegui e o que apagar" "não consegui recolher o lock.*apague-o" "$SAIDA"
+verificar "recolhimento impossível: recusa com código 3 (fail closed)" "codigo=3" "$SAIDA"
+
+# Cinco lançadores recuperam ao mesmo tempo o lock de um dono morto. O vencedor fica "rodando" até os outros
+# quatro terem recuado: só um inicia, sem travar.
+rm -r "$TMP/papeis"; mkdir -p "$TMP/papeis/developer.lock"; echo 99999999 >"$TMP/papeis/developer.lock/pid"; : >"$CHAMADAS"; : >"$TMP/segura"
+for n in 1 2 3 4 5; do ( STUB_SEGURA="$TMP/segura" iniciar developer claude >"$TMP/lanc-$n" 2>&1 ) & done
+verificar "recuperação concorrente de lock morto: os outros quatro recuam" "^sim$" \
+  "$(esperar_ate 'test "$(cat "$TMP"/lanc-* | grep -c "ocupado por outra execução")" -ge 4' && echo sim || echo nao)"
+rm "$TMP/segura"; wait
 verificar "recuperação concorrente de lock morto: uma execução só" "^1$" "$(execucoes)"
 verificar "recuperação concorrente de lock morto: o lock é liberado ao fim" "^0$" "$(ls "$TMP/papeis" | wc -l | tr -d ' ')"
 
-# Recuperador atrasado (parado antes de recolher, com a leitura antiga) não pode apagar o lock novo do vencedor.
-rm -r "$TMP/papeis" "$TMP/barreiras"; mkdir -p "$TMP/papeis/developer.lock"; echo 99999999 >"$TMP/papeis/developer.lock/pid"; : >"$CHAMADAS"
-armar_barreira "$TMP/barreiras" mkdir '' '*/.recolhido-developer-*'
-STUB_ESPERA=0 rodar_preso developer claude
+# Recuperador atrasado (parado antes do mv, com a leitura antiga) não pode mover o lock novo do vencedor. O
+# vencedor continua "rodando" até as verificações terminarem.
+rm -r "$TMP/papeis" "$TMP/barreiras"; mkdir -p "$TMP/papeis/developer.lock"; echo 99999999 >"$TMP/papeis/developer.lock/pid"; : >"$CHAMADAS"; : >"$TMP/segura"
+armar_barreira "$TMP/barreiras" mv '' '*/.recolhido-developer-*'
+rodar_preso developer claude
 verificar "recuperação atrasada: o lançador chegou à barreira" "^sim$" "$(chegou)"
-STUB_ESPERA=3 iniciar developer codex >/dev/null &
-esperar_dono_novo 99999999 developer
-DONO_NOVO=$(cat "$TMP/papeis/developer.lock/pid")
-soltar_barreira
-n=0; while ! grep -q codigo "$TMP/saida-preso" && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
+( STUB_SEGURA="$TMP/segura" iniciar developer codex >/dev/null ) &
+DONO_NOVO=; esperar_ate 'dono_novo 99999999 developer'
+verificar "recuperação atrasada: o vencedor publicou o lock dele" "^sim$" "$([ -n "$DONO_NOVO" ] && echo sim || echo nao)"
+soltar_barreira; preso_terminou
 verificar "recuperação atrasada: o atrasado recusa com código 3" "codigo=3" "$(cat "$TMP/saida-preso")"
-verificar "recuperação atrasada: o lock do vencedor continua com o PID dele" "^$DONO_NOVO$" "$(cat "$TMP/papeis/developer.lock/pid" 2>/dev/null)"
-wait
+verificar "recuperação atrasada: o lock do vencedor continua com a identidade dele (esperada: $DONO_NOVO)" "^$DONO_NOVO$" "$(cat "$TMP/papeis/developer.lock/pid" 2>/dev/null)"
+rm "$TMP/segura"; wait
 verificar "recuperação atrasada: uma execução só" "^1$" "$(execucoes)"
+
+# Sem o mv -T do GNU (por exemplo no macOS) o lançador para antes de mexer em qualquer lock, dizendo por quê.
+rm -r "$TMP/papeis"; : >"$CHAMADAS"
+mkdir -p "$TMP/semmvt"; printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-T" ] && { echo "mv: opção inválida -- T" >&2; exit 64; }; done\nexec "$REAL_MV" "$@"\n' >"$TMP/semmvt/mv"; chmod +x "$TMP/semmvt/mv"
+SAIDA=$(PATH="$TMP/semmvt:$PATH" iniciar developer claude; echo "codigo=$?")
+verificar "sem mv -T: a mensagem diz que falta o mv -T do GNU" "não tem o mv -T do GNU coreutils" "$SAIDA"
+verificar "sem mv -T: sai com 127 (comando indisponível)" "codigo=127" "$SAIDA"
+verificar "sem mv -T: ninguém é iniciado" "^0$" "$(execucoes)"
+verificar "sem mv -T: nenhum lock nem sobra é criado" "^0$" "$(ls -A "$TMP/papeis" | wc -l | tr -d ' ')"
 
 verificar "recusa de despacho dentro de despacho" "codigo=4" "$(VKSPORT_DESPACHO=1 iniciar reviewer claude; echo "codigo=$?")"
 verificar "argumento inválido" "codigo=2" "$(iniciar admin claude 2>&1; echo "codigo=$?")"
