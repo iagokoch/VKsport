@@ -5,9 +5,11 @@ set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -r "$TMP"' EXIT
-printf '#!/bin/sh\necho "EMITIR $*" >>"$LOG"\n' >"$TMP/evento.sh"
-printf '#!/bin/sh\necho "GH $*" >>"$LOG"\n' >"$TMP/gh.sh"
-printf '#!/bin/sh\necho "GH-FALHOU $*" >>"$LOG"\nexit 1\n' >"$TMP/gh-falha.sh"
+# Os stubs gravam com printf '%s' (e não echo): o echo de cada shell interpreta as barras invertidas de um jeito
+# (dash sim, bash não), e o teste da barra invertida abaixo precisa ver exatamente o que o script publicou.
+printf '#!/bin/sh\nprintf "%%s\\n" "EMITIR $*" >>"$LOG"\n' >"$TMP/evento.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "GH $*" >>"$LOG"\n' >"$TMP/gh.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "GH-FALHOU $*" >>"$LOG"\nexit 1\n' >"$TMP/gh-falha.sh"
 chmod +x "$TMP/gh.sh" "$TMP/gh-falha.sh"
 export LOG="$TMP/log" VKSPORT_EVENTO="$TMP/evento.sh" VKSPORT_GH="$TMP/gh.sh"
 N=0123456789abcdef
@@ -23,7 +25,12 @@ ev() { printf 'VKSPORT_EVENTO nonce=%s tipo=%s sha=%s texto=%s' "$N" "$1" "$2" "
 verificar "reviewer pede CHANGES_REQUESTED com detalhe: comentário e depois evento" "^GH pr comment 7 .*falta teste.*\|EMITIR emitir CHANGES_REQUESTED 7 $A reviewer claude bloqueio\|$" \
   "$(pedido reviewer "conversa\nVKSPORT_DETALHE falta teste\n$(ev CHANGES_REQUESTED $A bloqueio)\n")"
 verificar "o @ do detalhe é removido (não notifica ninguém)" "^$" "$(pedido reviewer "VKSPORT_DETALHE oi @fulano\n$(ev CHANGES_REQUESTED $A x)\n" | grep '@')"
-verificar "detalhe com barra invertida não some" "^GH pr comment 7 .*caminho C:.*dir" "$(pedido reviewer "VKSPORT_DETALHE caminho C:\\\\dir\n$(ev CHANGES_REQUESTED $A x)\n")"
+# A barra invertida chega intacta: uma só, entre "C:" e "dir". BARRA é o caractere \ (octal 134), igual em qualquer
+# shell; o printf %b do pedido() transforma duas barras em uma, então a entrada leva duas. [$BARRA] casa uma barra
+# literal e o "dir" logo depois exclui a barra que sumiu ("C:dir") e a que dobrou ("C:\\dir").
+BARRA=$(printf '\134')
+verificar "detalhe com barra invertida chega intacto (uma barra)" "caminho C:[$BARRA]dir( |\$)" "$(pedido reviewer "VKSPORT_DETALHE caminho C:${BARRA}${BARRA}dir\n$(ev CHANGES_REQUESTED $A x)\n")"
+verificar "detalhe sem barra não passa no teste da barra (a asserção distingue)" "^nao$" "$(case "$(pedido reviewer "VKSPORT_DETALHE caminho C:dir\n$(ev CHANGES_REQUESTED $A x)\n")" in *"caminho C:${BARRA}dir"*) echo sim ;; *) echo nao ;; esac)"
 verificar "developer FIXES_APPLIED é emitido" "EMITIR emitir FIXES_APPLIED 7 $A developer claude corrigido" "$(pedido developer "x\n$(ev FIXES_APPLIED $A corrigido)\n")"
 verificar "reviewer não pode pedir MERGED" "^$" "$(pedido reviewer "$(ev MERGED $A x)\n")"
 verificar "developer não pode pedir APPROVED" "^$" "$(pedido developer "$(ev APPROVED $A x)\n")"
