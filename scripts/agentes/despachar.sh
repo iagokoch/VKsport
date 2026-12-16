@@ -189,9 +189,15 @@ while :; do
   registrar "despachando $papel ($alvo) para o evento $id ($tipo)"
   status=0
   sh "$INICIAR" "$papel" "$alvo" --headless "$PR" || status=$?
-  case "$status" in
-    0) ;;
-    3) rm -r "$marca"; registrar "papel $papel ocupado (lease): evento $id pendente, tente de novo quando o papel estiver livre"; exit 0 ;;
+  case "$status:$alvo" in
+    0:*) ;;
+    3:*) rm -r "$marca"; registrar "papel $papel ocupado (lease): evento $id pendente, tente de novo quando o papel estiver livre"; exit 0 ;;
+    # Recusa do iniciar.sh, não falha do evento: sem marca e sem contar falha, mas sem sair como sucesso.
+    7:codex)
+      rm -r "$marca"
+      registrar "Codex headless suspenso: evento $id pendente, precisa do Iago"
+      avisar_pr suspenso "o Codex headless está suspenso e o evento $tipo continua pendente"
+      exit 7 ;;
     *) falhou "execução de $papel falhou (código $status)"; exit "$status" ;;
   esac
   # Terminou sem erro: só conta como processado se surgiu um evento de resposta.

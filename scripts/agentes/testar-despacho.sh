@@ -214,5 +214,32 @@ verificar "sem mv -T: sai com 127 (comando indisponível)" "codigo=127" "$SAIDA"
 verificar "sem mv -T: ninguém é iniciado" "^0$" "$(chamadas)"
 verificar "sem mv -T: nenhuma marca nem sobra é criada" "^0$" "$(ls -A "$TMP/marcas" | wc -l | tr -d ' ')"
 
+# Codex headless suspenso: o iniciar.sh sai com 7. Não é sucesso nem falha do evento, que continua pendente.
+# (O reviewer está configurado com codex e o developer com claude.)
+reiniciar; vez reviewer READY_FOR_REVIEW e23 1; STUB_STATUS=7; export STUB_STATUS
+SAIDA=$(rodar 7; echo "codigo=$?")
+verificar "suspenso: a mensagem diz que o evento fica pendente e precisa do Iago" "Codex headless suspenso: evento e23 pendente, precisa do Iago" "$SAIDA"
+verificar "suspenso: sai com código 7 (não é sucesso)" "codigo=7" "$SAIDA"
+verificar "suspenso: o papel é chamado uma vez só, sem nova tentativa" "^1$" "$(chamadas)"
+verificar "suspenso: não fica marca nem resultado" "^0$" "$(sobras 'pr7-')"
+verificar "suspenso: nenhuma falha é contada" "^0$" "$(sobras falhas-)"
+rodar 7 >/dev/null
+verificar "suspenso: repetir não esgota o teto de falhas" "codigo=7" "$(rodar 7; echo "codigo=$?")"
+unset STUB_STATUS; STUB_RESPONDE=1; export STUB_RESPONDE; : >"$TMP/chamadas"
+VKSPORT_FORNECEDOR_REVIEWER=claude sh "$AQUI/despachar.sh" 7 >/dev/null 2>&1
+verificar "suspenso: o evento segue pendente e outro fornecedor o processa" "^reviewer claude --headless 7$" "$(cat "$TMP/chamadas")"
+verificar "suspenso: depois disso termina executado" "executado" "$(cat "$TMP/marcas/pr7-e23/resultado" 2>/dev/null)"
+
+reiniciar; vez reviewer READY_FOR_REVIEW e24 1; STUB_STATUS=7; export STUB_STATUS
+mkdir -p "$TMP/bin-gh"; printf '#!/bin/sh\necho "$*" >>"%s"\n' "$TMP/avisos" >"$TMP/bin-gh/gh"; chmod +x "$TMP/bin-gh/gh"
+: >"$TMP/avisos"
+for n in 1 2; do (PATH="$TMP/bin-gh:$PATH" VKSPORT_SEM_AVISO= rodar 7 >/dev/null); done
+verificar "suspenso: avisa no PR uma vez só" "^1$" "$(wc -l <"$TMP/avisos" | tr -d ' ')"
+verificar "suspenso: o aviso é um comentário comum que pede o Iago" "^pr comment 7 .*suspenso.*Precisa do Iago" "$(cat "$TMP/avisos")"
+
+reiniciar; vez developer CHANGES_REQUESTED e25 1; STUB_STATUS=7; export STUB_STATUS
+verificar "código 7 de outro fornecedor é falha comum" "falha 1 de 2" "$(rodar 7)"
+unset STUB_STATUS
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários de despacho passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }
