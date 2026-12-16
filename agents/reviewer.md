@@ -38,7 +38,7 @@ P0, P1 e P2 bloqueiam o merge. P3 e nitpick não bloqueiam, exceto quando violar
 - CI falho (`resultado` não verde): emita `CI_FAILED` com o job que falhou, lido na tabela do resumo de `resultado`, e a evidência relevante.
 - Quando o Developer emitir `FIXES_APPLIED`, revise do zero e valide o CI de novo.
 - Revisão sem bloqueio e CI verde no SHA atual: emita `APPROVED` (não é merge). O merge só numa sessão interativa, com a autorização do Iago. Um `APPROVED` vindo de execução não interativa é só sinal: não dispensa a revisão do Reviewer interativo (releitura do diff no SHA, CI e condições de merge) antes do merge.
-- PR que toque `.github/**` ou `scripts/agentes/**` é **sensível**: leia primeiro o diff do código de guarda e confirme que nada foi enfraquecido (o CI roda a versão do próprio PR).
+- PR que toque `.github/**`, `scripts/agentes/**`, `.claude/**` ou `.mcp.json` é **sensível**: leia primeiro o diff do código de guarda e das configurações e confirme que nada foi enfraquecido (o CI roda a versão do próprio PR).
 - Depois de cinco ciclos de correção sem aprovação, emita `BLOCKED` e peça a intervenção do Iago.
 - Sem mensagem repetitiva ou desnecessária. Decisão de negócio em aberto vai para o Iago; não se decide na revisão.
 
