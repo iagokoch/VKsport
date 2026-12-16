@@ -2,6 +2,9 @@
 # Testes da lógica do CI: classificar.sh (o que validar) e resultado.sh (o que conta como sucesso).
 # Uso: sh .github/scripts/testar-ci.sh
 set -u
+# O teste não herda o ambiente git do shell: um GIT_DIR (ou parecido) sobrando fazia todo cenário de git falhar
+# com "fatal: not a git repository" (reproduzido: exatamente 11 cenários).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX
 AQUI=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -r "$TMP"' EXIT
@@ -20,6 +23,8 @@ echo a >"$TMP/repo/leia.md"
 git -C "$TMP/repo" add -A
 git -C "$TMP/repo" commit -q -m base
 BASE=$(git -C "$TMP/repo" rev-parse HEAD)
+# Sem o repositório de teste nenhum cenário de classificação vale: para dizendo por quê, em vez de falhar um a um.
+[ -n "$BASE" ] || { echo "FALHA o git não criou o repositório de teste: $(git --version 2>&1); GIT_*=$(env | grep '^GIT_' | tr '\n' ' ')"; exit 1; }
 
 # classificar "descrição" "esperado" comandos...  (aplica no repositório e volta à base)
 classificar() {
