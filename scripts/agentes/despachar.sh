@@ -8,8 +8,9 @@
 #
 # Contra duplicação e laço: uma marca por evento (em .git), teto de despachos por PR, teto de falhas por
 # evento, lease do papel (iniciar.sh) e recusa de despacho dentro de um despacho.
-# A marca só fica visível completa, com o pid do dono dentro (publicar_marca: mv -T, GNU, atômico), e a de
-# um dono morto é recolhida por um único despacho, o que cria o registro .recolhida-* (ver o laço).
+# A marca só fica visível completa, com o pid do dono dentro (publicar_marca: mv -T, GNU, atômico). A de um
+# dono morto é recolhida por um único mv -T para .recolhida-*, que é ao mesmo tempo a eleição e a remoção
+# (ver o laço); sem mv -T o script para antes de mexer em qualquer marca (atomico.sh).
 # Para refazer à mão um evento já marcado: rm -r .git/vksport-despachos/pr<PR>-<ID do evento>.
 # Ambiente de teste: VKSPORT_EVENTO, VKSPORT_INICIAR, VKSPORT_MARCAS, VKSPORT_SEM_AVISO.
 set -eu
@@ -35,6 +36,8 @@ case "$PR" in '' | *[!0-9]*) echo "uso: despachar.sh [--fundo|--status] PR" >&2;
 
 MARCAS=${VKSPORT_MARCAS:-$(cd "$(git rev-parse --git-common-dir)" && pwd)/vksport-despachos}
 mkdir -p "$MARCAS"
+. "$AQUI/atomico.sh"
+exigir_mv_t "$MARCAS"
 registrar() { echo "$(date -u +%FT%TZ) pr$PR: $*"; }
 
 if [ "$MODO" = fundo ]; then
@@ -81,10 +84,8 @@ $linha
 EOF
 }
 
-# Falha de uma execução (erro, tempo esgotado ou nenhuma resposta): desfaz a marca para permitir
-# nova tentativa, até o teto de falhas.
-falhou() {
-  rm -r "$MARCAS/pr$PR-$id"
+# Conta uma falha do evento e, no teto de falhas, chama o Iago.
+registrar_falha() {
   total=$(( $(falhas_do_evento "$id") + 1 ))
   echo "$total" >"$MARCAS/falhas-pr$PR-$id"
   registrar "$1 (falha $total de $MAXIMO_FALHAS no evento $id)"
@@ -92,6 +93,13 @@ falhou() {
     registrar "teto de falhas atingido: precisa do Iago"
     avisar_pr "falhas-$id" "o evento $tipo falhou $total vezes"
   fi
+}
+
+# Falha da execução que este despacho mesmo iniciou: ele desfaz a própria marca para permitir nova tentativa,
+# até o teto de falhas.
+falhou() {
+  rm -r "$MARCAS/pr$PR-$id"
+  registrar_falha "$1"
 }
 
 # Publica a marca do evento já completa (pid e hora do dono). Criar o diretório e gravar o pid depois deixaria
@@ -130,12 +138,22 @@ while :; do
         exit 0 ;;
     esac
     if ! kill -0 "$dono" 2>/dev/null; then
-      # Só um despacho recolhe uma marca abandonada: o que criar o registro (pid e hora lidos da própria marca,
-      # numa leitura só) vence e os outros recuam. Assim ninguém apaga a marca nova de quem venceu nem conta a
-      # mesma falha duas vezes, e uma marca nova tem outra identidade, logo outro registro.
-      registro="$MARCAS/.recolhida-pr$PR-$id-$(printf '%s' "$identidade" | tr -c '0-9a-z' '-')"
-      mkdir "$registro" 2>/dev/null || { registrar "evento $id ($tipo): outro despacho já recolhe a marca abandonada; nada iniciado"; exit 0; }
-      falhou "despacho anterior morreu sem terminar"
+      # Só um despacho recolhe uma marca abandonada: um único mv -T a leva para um nome derivado da identidade do
+      # dono morto (pid e hora, lidos da própria marca numa leitura só), e esse rename é ao mesmo tempo a
+      # eleição e a remoção. Não há passo intermediário que, se o recuperador morrer, deixe a marca presa. Depois
+      # do primeiro mv o destino dessa identidade existe, então um recuperador atrasado falha e recua: nunca move
+      # a marca nova de quem venceu, e a falha do dono morto é contada uma vez.
+      recolhida="$MARCAS/.recolhida-pr$PR-$id-$(nome_da_identidade "$identidade")"
+      if ! mv -T "$marca" "$recolhida" 2>/dev/null; then
+        # A identidade ainda na marca é a mesma: o mv falhou por outro motivo, e não porque alguém recolheu.
+        if [ "$(cat "$marca/pid" 2>/dev/null || true)" = "$identidade" ]; then
+          registrar "evento $id ($tipo): não consegui recolher a marca abandonada (o mv falhou; se $recolhida for sobra, apague-a); nada iniciado"
+          exit 1
+        fi
+        registrar "evento $id ($tipo): outro despacho já recolheu a marca abandonada; nada iniciado"
+        exit 0
+      fi
+      registrar_falha "despacho anterior morreu sem terminar"
       continue
     fi
   fi
