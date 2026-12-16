@@ -153,25 +153,40 @@ verificar "recusa de despacho dentro de despacho" "codigo=4" "$(VKSPORT_DESPACHO
 verificar "argumento inválido" "codigo=2" "$(iniciar admin claude 2>&1; echo "codigo=$?")"
 verificar "o ai-memory nunca recebe --force-unlock" "^0$" "$(grep -c -- '--force-unlock' "$CHAMADAS")"
 
-# ---------- Codex headless suspenso: recusa com código 7 antes de qualquer lock, lease, gh ou worktree.
+# ---------- Execução headless suspensa: recusa com código 7 antes de qualquer lock, lease, gh ou worktree.
 printf '#!/bin/sh\necho "$*" >>"%s"\n' "$TMP/gh-chamadas" >"$TMP/gh-registra.sh"; chmod +x "$TMP/gh-registra.sh"
-recusa_codex() { (VKSPORT_PAPEIS="$TMP/papeis-codex" VKSPORT_GH="$TMP/gh-registra.sh" sh "$AQUI/iniciar.sh" "$@" 2>&1; echo "codigo=$?"); }
+recusa() { (VKSPORT_PAPEIS="$TMP/papeis-suspenso" VKSPORT_GH="$TMP/gh-registra.sh" sh "${SCRIPTS:-$AQUI}/iniciar.sh" "$@" 2>&1; echo "codigo=$?"); }
 for papel in developer reviewer; do
-  : >"$CHAMADAS"; : >"$TMP/gh-chamadas"
-  SAIDA=$(recusa_codex "$papel" codex --headless 7)
-  verificar "codex headless ($papel): sai com código 7" "codigo=7" "$SAIDA"
-  verificar "codex headless ($papel): diz que está suspenso" "Codex headless está suspenso" "$SAIDA"
-  verificar "codex headless ($papel): não toca no ai-memory (nem lease nem sessão)" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
-  verificar "codex headless ($papel): não chama o gh" "^0$" "$(wc -l <"$TMP/gh-chamadas" | tr -d ' ')"
-  verificar "codex headless ($papel): nem cria a pasta de locks" "^nao$" "$([ -e "$TMP/papeis-codex" ] && echo sim || echo nao)"
+  for fornecedor in claude codex; do
+    : >"$CHAMADAS"; : >"$TMP/gh-chamadas"
+    SAIDA=$(recusa "$papel" "$fornecedor" --headless 7)
+    verificar "headless $papel/$fornecedor: sai com código 7" "codigo=7" "$SAIDA"
+    verificar "headless $papel/$fornecedor: diz que está suspensa" "execução headless está suspensa" "$SAIDA"
+    verificar "headless $papel/$fornecedor: não toca no ai-memory (nem lease nem sessão)" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
+    verificar "headless $papel/$fornecedor: não chama o gh" "^0$" "$(wc -l <"$TMP/gh-chamadas" | tr -d ' ')"
+    verificar "headless $papel/$fornecedor: nem cria a pasta de locks" "^nao$" "$([ -e "$TMP/papeis-suspenso" ] && echo sim || echo nao)"
+  done
 done
-verificar "codex headless sem número de PR: recusado do mesmo jeito" "codigo=7" "$(recusa_codex developer codex --headless)"
-mkdir -p "$TMP/papeis-codex/reviewer.lock"; echo $$ >"$TMP/papeis-codex/reviewer.lock/pid"
-verificar "codex headless com o papel ocupado: a recusa vem antes do lock (7, não 3)" "codigo=7" "$(recusa_codex reviewer codex --headless 7)"
-rm -r "$TMP/papeis-codex"
-: >"$CHAMADAS"
-verificar "codex interativo continua permitido" "codigo=0" "$(iniciar developer codex; echo "codigo=$?")"
-verificar "codex interativo: a CLI é iniciada sob o lease" "^run run --require-server .* codex " "$(cat "$CHAMADAS")"
+verificar "headless sem número de PR: recusado do mesmo jeito" "codigo=7" "$(recusa developer claude --headless)"
+mkdir -p "$TMP/papeis-suspenso/reviewer.lock"; echo $$ >"$TMP/papeis-suspenso/reviewer.lock/pid"
+verificar "headless com o papel ocupado: a recusa vem antes do lock (7, não 3)" "codigo=7" "$(recusa reviewer claude --headless 7)"
+rm -r "$TMP/papeis-suspenso"
+for papel in developer reviewer; do
+  for fornecedor in claude codex; do
+    : >"$CHAMADAS"
+    verificar "interativo $papel/$fornecedor continua permitido" "codigo=0" "$(iniciar "$papel" "$fornecedor"; echo "codigo=$?")"
+    verificar "interativo $papel/$fornecedor: a CLI é iniciada sob o lease" "^run run --require-server .* $fornecedor " "$(cat "$CHAMADAS")"
+  done
+done
+
+# Fail-closed: sem a função, ou sem o arquivo, o headless não inicia nada; o interativo não depende dele.
+mkdir "$TMP/copia"; cp "$AQUI"/*.sh "$TMP/copia/"
+: >"$TMP/copia/headless.sh"; : >"$CHAMADAS"
+verificar "headless.sh sem a função: recusa com 7" "codigo=7" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
+rm "$TMP/copia/headless.sh"
+verificar "sem o headless.sh: o headless falha" "codigo=[1-9]" "$(SCRIPTS="$TMP/copia" recusa developer claude --headless 7)"
+verificar "sem a função ou o arquivo: nada é iniciado" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
+verificar "sem o headless.sh: o interativo continua" "codigo=0" "$(sh "$TMP/copia/iniciar.sh" developer claude 2>&1; echo "codigo=$?")"
 
 # Worktree do developer headless: nunca reseta uma branch local com trabalho não enviado.
 git init -q --bare "$TMP/origem.git"
@@ -184,9 +199,11 @@ git -C "$TMP/repo" push -q origin feat 2>/dev/null; git -C "$TMP/repo" checkout 
 printf '#!/bin/sh\necho feat\n' >"$TMP/gh.sh"; printf '#!/bin/sh\nprintf "VEZ\\tdeveloper\\tCHANGES_REQUESTED\\t5\\te1\\taaaa\\t1\\n"\n' >"$TMP/evento.sh"
 chmod +x "$TMP/gh.sh"  # o iniciar.sh executa o gh diretamente; em Linux o bit de execução é obrigatório
 export VKSPORT_GH="$TMP/gh.sh" VKSPORT_EVENTO="$TMP/evento.sh"
-headless() { (cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
-(cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer codex --headless 7 >/dev/null 2>&1)
-verificar "codex headless: nenhum worktree é criado" "^nao$" "$([ -e "$TMP/repo-worktrees" ] && echo sim || echo nao)"
+for fornecedor in claude codex; do (cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer "$fornecedor" --headless 7 >/dev/null 2>&1); done
+verificar "headless suspenso: nenhum worktree é criado" "^nao$" "$([ -e "$TMP/repo-worktrees" ] && echo sim || echo nao)"
+# O código de worktree continua no repositório para ser religado: é exercitado numa cópia com a suspensão retirada.
+mkdir "$TMP/liberado"; cp "$AQUI"/*.sh "$TMP/liberado/"; printf 'headless_liberado() { return 0; }\n' >"$TMP/liberado/headless.sh"
+headless() { (cd "$TMP/repo" && sh "$TMP/liberado/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
 SAIDA=$(headless)
 verificar "worktree criado na branch do PR quando não há branch local" "codigo=0" "$SAIDA"
 verificar "o worktree está na branch do PR" "^feat$" "$(git -C "$TMP/repo-worktrees/pr7" branch --show-current)"
