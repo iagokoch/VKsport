@@ -19,7 +19,7 @@ mkdir -p "$TMP/bin"
 cat >"$TMP/bin/ai-memory" <<'STUB'
 #!/bin/sh
 case "$1" in
-  workstreams) exit 0 ;;
+  workstreams) echo "workstreams" >>"$CHAMADAS"; exit 0 ;;
   run)
     echo "run $*" >>"$CHAMADAS"
     if [ -n "${STUB_SEGURA:-}" ]; then n=0; while [ -e "$STUB_SEGURA" ] && [ "$n" -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; fi
@@ -153,6 +153,26 @@ verificar "recusa de despacho dentro de despacho" "codigo=4" "$(VKSPORT_DESPACHO
 verificar "argumento inválido" "codigo=2" "$(iniciar admin claude 2>&1; echo "codigo=$?")"
 verificar "o ai-memory nunca recebe --force-unlock" "^0$" "$(grep -c -- '--force-unlock' "$CHAMADAS")"
 
+# ---------- Codex headless suspenso: recusa com código 7 antes de qualquer lock, lease, gh ou worktree.
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$TMP/gh-chamadas" >"$TMP/gh-registra.sh"; chmod +x "$TMP/gh-registra.sh"
+recusa_codex() { (VKSPORT_PAPEIS="$TMP/papeis-codex" VKSPORT_GH="$TMP/gh-registra.sh" sh "$AQUI/iniciar.sh" "$@" 2>&1; echo "codigo=$?"); }
+for papel in developer reviewer; do
+  : >"$CHAMADAS"; : >"$TMP/gh-chamadas"
+  SAIDA=$(recusa_codex "$papel" codex --headless 7)
+  verificar "codex headless ($papel): sai com código 7" "codigo=7" "$SAIDA"
+  verificar "codex headless ($papel): diz que está suspenso" "Codex headless está suspenso" "$SAIDA"
+  verificar "codex headless ($papel): não toca no ai-memory (nem lease nem sessão)" "^0$" "$(wc -l <"$CHAMADAS" | tr -d ' ')"
+  verificar "codex headless ($papel): não chama o gh" "^0$" "$(wc -l <"$TMP/gh-chamadas" | tr -d ' ')"
+  verificar "codex headless ($papel): nem cria a pasta de locks" "^nao$" "$([ -e "$TMP/papeis-codex" ] && echo sim || echo nao)"
+done
+verificar "codex headless sem número de PR: recusado do mesmo jeito" "codigo=7" "$(recusa_codex developer codex --headless)"
+mkdir -p "$TMP/papeis-codex/reviewer.lock"; echo $$ >"$TMP/papeis-codex/reviewer.lock/pid"
+verificar "codex headless com o papel ocupado: a recusa vem antes do lock (7, não 3)" "codigo=7" "$(recusa_codex reviewer codex --headless 7)"
+rm -r "$TMP/papeis-codex"
+: >"$CHAMADAS"
+verificar "codex interativo continua permitido" "codigo=0" "$(iniciar developer codex; echo "codigo=$?")"
+verificar "codex interativo: a CLI é iniciada sob o lease" "^run run --require-server .* codex " "$(cat "$CHAMADAS")"
+
 # Worktree do developer headless: nunca reseta uma branch local com trabalho não enviado.
 git init -q --bare "$TMP/origem.git"
 git clone -q "$TMP/origem.git" "$TMP/repo" 2>/dev/null
@@ -165,6 +185,8 @@ printf '#!/bin/sh\necho feat\n' >"$TMP/gh.sh"; printf '#!/bin/sh\nprintf "VEZ\\t
 chmod +x "$TMP/gh.sh"  # o iniciar.sh executa o gh diretamente; em Linux o bit de execução é obrigatório
 export VKSPORT_GH="$TMP/gh.sh" VKSPORT_EVENTO="$TMP/evento.sh"
 headless() { (cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer claude --headless 7 2>&1; echo "codigo=$?"); }
+(cd "$TMP/repo" && sh "$AQUI/iniciar.sh" developer codex --headless 7 >/dev/null 2>&1)
+verificar "codex headless: nenhum worktree é criado" "^nao$" "$([ -e "$TMP/repo-worktrees" ] && echo sim || echo nao)"
 SAIDA=$(headless)
 verificar "worktree criado na branch do PR quando não há branch local" "codigo=0" "$SAIDA"
 verificar "o worktree está na branch do PR" "^feat$" "$(git -C "$TMP/repo-worktrees/pr7" branch --show-current)"

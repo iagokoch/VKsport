@@ -62,5 +62,11 @@ verificar "bash que existe mas não inicia: a mensagem diz isso" "Nao consegui i
 verificar "bash que não inicia: não aciona o xdg-open" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'xdg-open')"
 verificar "bash que não inicia nunca vira sucesso" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'codigo=0')"
 
+# A recusa do Codex headless chega ao PowerShell. O iniciar.sh é o real, copiado sozinho: se a recusa deixasse
+# de existir, ele pararia na falta do atomico.sh, antes de iniciar qualquer agente.
+cp "$AQUI/iniciar.sh" "$TMP/w/iniciar.sh"
+SAIDA=$( (export VKSPORT_PAPEIS="$TMP/papeis"; ps "$(caminho "$TMP/w/iniciar.ps1")" reviewer codex --headless 7 2>&1; echo "codigo=$?") )
+verificar "codex headless pelo PowerShell: sai com código 7" "codigo=7" "$SAIDA"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários do iniciar.ps1 passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }

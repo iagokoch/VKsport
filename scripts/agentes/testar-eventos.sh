@@ -140,5 +140,28 @@ CONTADOR=100; verificar "APPROVED seguido de novo push exige FIXES_APPLIED com S
 CONTADOR=100; ESTADO=MERGED verificar "APPROVED seguido de MERGED" "ACEITO.*MERGED" \
   "$({ evento dono $ID1 READY_FOR_REVIEW $A developer; evento dono $ID2 APPROVED $A reviewer; evento dono $ID3 MERGED $A reviewer; } | ESTADO=MERGED rodar | tr '\n' '|')"
 
+# VKSPORT_SEM_DESPACHO: o emitir publica e não chama o despacho. Cópia do evento.sh ao lado de um despachar.sh
+# de mentira, com um gh de mentira: nada é publicado.
+TMP=$(mktemp -d)
+cp "$AQUI/evento.sh" "$TMP/evento.sh"
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$TMP/despachos" >"$TMP/despachar.sh"
+cat >"$TMP/gh" <<'STUB'
+#!/bin/sh
+case "$*" in
+  "api user --jq .login") echo dono ;;
+  "repo view --json nameWithOwner --jq .nameWithOwner") echo dono/repo ;;
+  "pr view "*) printf 'OPEN\tfalse\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' ;;
+  "pr comment "*) cat >/dev/null ;;
+esac
+STUB
+chmod +x "$TMP/gh"
+emitir() { : >"$TMP/despachos"; (PATH="$TMP:$PATH" sh "$TMP/evento.sh" emitir READY_FOR_REVIEW 7 $A developer claude x 2>&1; echo "codigo=$?"); }
+SAIDA=$(VKSPORT_DESPACHO= VKSPORT_SEM_DESPACHO=1 emitir)
+verificar "VKSPORT_SEM_DESPACHO=1: o evento é publicado" "evento publicado.*tipo=READY_FOR_REVIEW" "$SAIDA"
+verificar "VKSPORT_SEM_DESPACHO=1: o despacho não é chamado" "^0$" "$(wc -l <"$TMP/despachos" | tr -d ' ')"
+SAIDA=$(VKSPORT_DESPACHO= VKSPORT_SEM_DESPACHO= emitir)
+verificar "sem a variável o despacho é chamado (o teste distingue os dois casos)" "^--fundo 7$" "$(cat "$TMP/despachos")"
+rm -r "$TMP"
+
 echo
 [ "$FALHAS" -eq 0 ] && echo "todos os cenários passaram" || { echo "$FALHAS cenário(s) falharam"; exit 1; }
