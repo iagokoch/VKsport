@@ -50,11 +50,16 @@ SAIDA=$(VKSPORT_GIT_BASH="$TMP/nao-existe.exe" roda 0 developer claude)
 verificar "bash escolhido que não existe: 127" "codigo=127" "$SAIDA"
 verificar "bash escolhido que não existe: a mensagem diz que não foi achado" "Git Bash nao encontrado" "$SAIDA"
 
-# O bash existe mas não inicia (arquivo que não é um programa): 126, nunca 0.
-printf 'isto nao e um programa\n' >"$TMP/quebrado.exe"
+# O bash existe mas não inicia: 126, nunca 0. O arquivo é executável, com um interpretador que não existe (no
+# Windows o conteúdo não é um programa válido). Um arquivo SEM bit de execução não serve: o pwsh do Linux o trata
+# como documento e chama o xdg-open, que abre programas na máquina de quem roda o teste.
+printf '#!/interprete/que/nao/existe\n' >"$TMP/quebrado.exe"
+chmod +x "$TMP/quebrado.exe"
 SAIDA=$(VKSPORT_GIT_BASH=$(caminho "$TMP/quebrado.exe") roda 0 developer claude)
 verificar "bash que existe mas não inicia: 126" "codigo=126" "$SAIDA"
-verificar "bash que existe mas não inicia: a mensagem diz isso" "Nao consegui iniciar o Git Bash" "$SAIDA"
+# Duas formas de falhar fechado: o pwsh lança erro (Windows) ou volta sem código de saída (alguns Linux).
+verificar "bash que existe mas não inicia: a mensagem diz isso" "Nao consegui iniciar o Git Bash|nao devolveu codigo de saida" "$SAIDA"
+verificar "bash que não inicia: não aciona o xdg-open" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'xdg-open')"
 verificar "bash que não inicia nunca vira sucesso" "^0$" "$(printf '%s\n' "$SAIDA" | grep -c 'codigo=0')"
 
 echo
