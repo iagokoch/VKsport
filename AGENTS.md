@@ -46,6 +46,13 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 
 ## Agentes e papéis
 
+### Fluxo de implementação e revisão
+
+- Antes de implementar, procurar uma issue equivalente e criar uma somente se ainda não existir. Cada tarefa requer autorização do Iago para seu escopo.
+- Depois de implementar e validar, abrir um draft PR. Código, QA e segurança são revisados por agentes com worktrees próprias no mesmo SHA, sem editar a implementação nem o trabalho de outro revisor.
+- O implementador avalia os achados, faz as correções necessárias e repete as verificações. Só depois o mesmo PR passa de draft para pronto.
+- Um Reviewer independente revisa o resultado final e o CI do SHA exato. Somente ele faz o merge autorizado, seguindo `agents/reviewer.md`.
+
 Há dois papéis, independentes do fornecedor de IA. Quem assume um papel lê este arquivo, o arquivo do papel e o protocolo, nesta ordem.
 
 - `agents/developer.md`: planeja, abre a issue, implementa, testa e abre o PR. Nunca faz merge.
