@@ -98,7 +98,12 @@ class IsolamentoDoPainelTests {
                 "/api/painel/ambientes/" + quadraB + "/requisitos",
                 "{\"requerAmbienteId\":\"" + quadraA + "\"}"))
         .hasStatus(HttpStatus.NOT_FOUND);
-    assertThat(contar("ambiente_requisito")).isZero();
+    // Só os Ambientes deste teste: o banco é compartilhado com as outras classes.
+    assertThat(
+            contar(
+                "ambiente_requisito WHERE ambiente_id IN ('%s', '%s') OR requer_ambiente_id = '%s'"
+                    .formatted(quadraA, quadraB, quadraA)))
+        .isZero();
   }
 
   @Test
