@@ -280,6 +280,54 @@ class AgendaTests {
   }
 
   @Test
+  void salaoExigeQuadraEspecificaMesmoQuandoOutraEstaLivre() {
+    Arena arena = arena("America/Sao_Paulo");
+    UUID salao = ambiente(arena, "SALAO", null);
+    UUID quadraExigida = ambiente(arena, "QUADRA", "SOCIETY");
+    UUID outraQuadra = ambiente(arena, "QUADRA", "FUTSAL");
+    UUID horario = horario(arena, salao, "14:00", "22:00");
+    horario(arena, outraQuadra, "14:00", "22:00");
+    jdbc.sql("UPDATE horario SET preco=NULL WHERE id=:id").param("id", horario).update();
+    jdbc.sql(
+            "INSERT INTO horario_preco_modalidade(horario_id,modalidade,preco) VALUES (:id,'SOCIETY',400),(:id,'FUTSAL',380),(:id,'FUTEVOLEI',350)")
+        .param("id", horario)
+        .update();
+    jdbc.sql(
+            "INSERT INTO ambiente_requisito(ambiente_id,requer_ambiente_id) VALUES (:salao,:quadra)")
+        .param("salao", salao)
+        .param("quadra", quadraExigida)
+        .update();
+
+    var disponivel = publica(arena, salao);
+    assertThat(disponivel).hasStatus(HttpStatus.OK);
+    assertThat(disponivel).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(false);
+    assertThat(disponivel)
+        .bodyJson()
+        .extractingPath("$.horarios[0].quadrasDisponiveis")
+        .asArray()
+        .hasSize(1);
+    assertThat(disponivel)
+        .bodyJson()
+        .extractingPath("$.horarios[0].quadrasDisponiveis[0].id")
+        .isEqualTo(quadraExigida.toString());
+
+    ocupar(arena, quadraExigida, "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z");
+    var indisponivel = publica(arena, salao);
+    assertThat(indisponivel).hasStatus(HttpStatus.OK);
+    assertThat(indisponivel).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(true);
+    assertThat(indisponivel)
+        .bodyJson()
+        .extractingPath("$.horarios[0].quadrasDisponiveis")
+        .asArray()
+        .isEmpty();
+    assertThat(publica(arena, outraQuadra))
+        .hasStatus(HttpStatus.OK)
+        .bodyJson()
+        .extractingPath("$.horarios[0].ocupado")
+        .isEqualTo(false);
+  }
+
+  @Test
   void cancelamentoParcialPeloPainelLiberaSomenteItemCancelado() {
     String slug = "painel-" + painel;
     jdbc.sql(
