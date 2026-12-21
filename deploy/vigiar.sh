@@ -6,7 +6,9 @@ avisado=ok
 
 while true; do
   sleep 60
-  if curl -fsS -m 10 -o /dev/null http://backend:8080/actuator/health; then
+  # O segundo pedido passa pelo proxy e confere o certificado; qualquer resposta HTTP serve.
+  if curl -fsS -m 10 -o /dev/null http://backend:8080/actuator/health &&
+    curl -sS -m 10 -o /dev/null "$VKSPORT_URL_PUBLICA"; then
     estado=ok
   else
     estado=fora

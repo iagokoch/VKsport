@@ -8,11 +8,13 @@ services:
       POSTGRES_DB: vksport
       POSTGRES_USER: vksport
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?defina DATABASE_PASSWORD no .env}
+      DATABASE_APP_PASSWORD: ${DATABASE_APP_PASSWORD:?defina DATABASE_APP_PASSWORD no .env}
     # Sem "ports": o banco só existe na rede interna.
     volumes:
       - banco:/var/lib/postgresql
+      - ./criar-usuario.sh:/docker-entrypoint-initdb.d/criar-usuario.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U vksport -d vksport"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U vksport -d vksport"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -25,12 +27,14 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/vksport
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_USER: vksport_app
+      DATABASE_PASSWORD: ${DATABASE_APP_PASSWORD}
       VKSPORT_PAINEL_ESPACO_ID: ${VKSPORT_PAINEL_ESPACO_ID:?defina VKSPORT_PAINEL_ESPACO_ID no .env}
       VKSPORT_DONO_EMAIL: ${VKSPORT_DONO_EMAIL:-}
       VKSPORT_DONO_SENHA: ${VKSPORT_DONO_SENHA:-}
       # O proxy termina o HTTPS; sem isto a aplicação acha que o pedido chegou em HTTP.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
 
   proxy:
     image: caddy:2
@@ -69,6 +73,7 @@ services:
       - backend
     environment:
       VKSPORT_ALERTA_URL: ${VKSPORT_ALERTA_URL:?defina VKSPORT_ALERTA_URL no .env}
+      VKSPORT_URL_PUBLICA: https://${VKSPORT_DOMINIO}/
     volumes:
       - ./vigiar.sh:/vigiar.sh:ro
     entrypoint: ["sh", "/vigiar.sh"]

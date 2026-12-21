@@ -4,8 +4,10 @@ Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o 
 
 ## Primeira vez
 
+Todos os comandos rodam dentro de `deploy/`.
+
 1. `cp .env.example .env` e preencha. Deixe `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` em branco e gere o id do Espaço com `uuidgen`.
-2. `docker compose up -d --build`
+2. `docker compose up -d --build` e espere `docker compose logs backend` mostrar `Started BackendApplication`.
 3. Crie o Espaço com o id do passo 1:
 
    ```sh
@@ -13,7 +15,7 @@ Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o 
      "INSERT INTO espaco (id, nome, slug, fuso) VALUES ('<id>', '<nome>', '<slug>', 'America/Sao_Paulo')"
    ```
 
-4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo.
+4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo. Trocar a senha no `.env` depois não altera a conta já criada.
 
 ## Atualizar
 
@@ -21,10 +23,10 @@ Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o 
 
 ## Backup e restauração
 
-O serviço `backup` grava um dump por dia em `deploy/backups/` e guarda 14 dias. Os arquivos ficam no próprio servidor: copie-os para fora dele.
+O serviço `backup` grava um dump por dia em `deploy/backups/` e guarda 14 dias. Os arquivos ficam no próprio servidor e têm dados pessoais: copie-os para fora dele, cifrados.
 
 Para restaurar: `sh restaurar.sh vksport-AAAAMMDDTHHMMSSZ.dump`
 
 ## Aviso de queda
 
-O serviço `vigia` confere a aplicação a cada minuto e avisa no webhook quando ela cai e quando volta. Ele não percebe a queda do servidor inteiro.
+O serviço `vigia` confere a aplicação e o endereço público a cada minuto e avisa no webhook quando ela cai e quando volta. Ele não percebe a queda do servidor inteiro.
