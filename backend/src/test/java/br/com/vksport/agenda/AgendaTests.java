@@ -2,6 +2,7 @@ package br.com.vksport.agenda;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import br.com.vksport.PainelAutenticado;
 import br.com.vksport.TestcontainersConfiguration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, PainelAutenticado.class})
 @SpringBootTest
 @AutoConfigureMockMvc
 class AgendaTests {

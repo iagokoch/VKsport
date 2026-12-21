@@ -14,7 +14,7 @@ Este arquivo vale para qualquer agente e fornecedor (Claude Code, Codex). O pape
 ## Stack e estrutura
 
 - Monorepo `VKsport` (repositório público no GitHub) com `backend/` e `frontend/`. Backend primeiro; o front (React + TypeScript) consome a API depois. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
-- Backend: Spring Boot 4.2, Java 21, Maven, monólito modular (módulos `espaco`, `reserva`, `agenda`, `compartilhado`), pacote base `br.com.vksport`. JPA/Hibernate só valida o esquema; quem cria o esquema são as migrações Flyway.
+- Backend: Spring Boot 4.2, Java 21, Maven, monólito modular (módulos `acesso`, `espaco`, `reserva`, `agenda`, `compartilhado`), pacote base `br.com.vksport`. JPA/Hibernate só valida o esquema; quem cria o esquema são as migrações Flyway.
 - Banco: PostgreSQL 18 com `btree_gist`, migrações Flyway, ids `uuid` com `uuidv7()`. Testes contra Postgres real (Testcontainers).
 - Cada módulo expõe uma interface pública pequena e guarda o resto em pacotes internos.
 
