@@ -46,7 +46,7 @@ class PrimeiraConta implements ApplicationRunner {
             ON CONFLICT (email) DO NOTHING
             """)
         .param("espaco", espaco)
-        .param("email", email.toLowerCase(Locale.ROOT))
+        .param("email", email.strip().toLowerCase(Locale.ROOT))
         .param("hash", senhas.encode(senha))
         .update();
   }
