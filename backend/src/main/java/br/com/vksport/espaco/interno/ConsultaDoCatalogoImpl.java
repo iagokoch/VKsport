@@ -46,6 +46,7 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
         .map(ambiente ->
             new AmbienteConsultado(
                 ambiente.getId(),
+                ambiente.getNome(),
                 ambiente.getTipo(),
                 ambiente.getModalidade(),
                 requisitos.findByAmbienteId(ambiente.getId()).stream()
@@ -81,5 +82,56 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
             .findById(requisito.getRequerAmbienteId())
             .map(requerido -> "o Ambiente \"" + requerido.getNome() + "\"")
             .orElse("outro Ambiente");
+  }
+
+  @Override
+  public Optional<EspacoConsultado> buscarEspaco(UUID id) {
+    return espacos.findById(id).map(e -> new EspacoConsultado(e.getId(), ZoneId.of(e.getFuso())));
+  }
+
+  @Override
+  public List<AmbienteConsultado> listarAmbientes(UUID espacoId) {
+    var lista = ambientes.findByEspacoIdOrderByNomeAscIdAsc(espacoId);
+    var nomes =
+        lista.stream()
+            .collect(java.util.stream.Collectors.toMap(Ambiente::getId, Ambiente::getNome));
+    var porAmbiente =
+        requisitos.findByAmbienteIdIn(nomes.keySet()).stream()
+            .collect(java.util.stream.Collectors.groupingBy(AmbienteRequisito::getAmbienteId));
+    return lista.stream()
+        .map(a ->
+            new AmbienteConsultado(
+                a.getId(),
+                a.getNome(),
+                a.getTipo(),
+                a.getModalidade(),
+                porAmbiente.getOrDefault(a.getId(), List.of()).stream()
+                    .map(r ->
+                        new RequisitoConsultado(
+                            r.getRequerAmbienteId(),
+                            r.getRequerTipo(),
+                            r.getRequerTipo() != null
+                                ? r.getRequerTipo().descricao()
+                                : nomes.get(r.getRequerAmbienteId())))
+                    .toList()))
+        .toList();
+  }
+
+  @Override
+  public Map<UUID, List<HorarioConsultado>> listarHorariosAtivos(UUID espacoId) {
+    return horarios.listarAtivos(espacoId).stream()
+        .collect(
+            java.util.stream.Collectors.groupingBy(
+                Horario::getAmbienteId,
+                java.util.stream.Collectors.mapping(
+                    h ->
+                        new HorarioConsultado(
+                            h.getId(),
+                            List.of(h.getDias()),
+                            h.getInicio(),
+                            h.getFim(),
+                            h.getPreco(),
+                            Map.copyOf(h.getPrecosPorModalidade())),
+                    java.util.stream.Collectors.toList())));
   }
 }
