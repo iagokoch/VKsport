@@ -1,0 +1,7 @@
+# O Caddy emite e renova o certificado do domínio. Só a API sai para a internet.
+{$VKSPORT_DOMINIO} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	respond 404
+}

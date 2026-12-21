@@ -1,0 +1,78 @@
+name: vksport-producao
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vksport
+      POSTGRES_USER: vksport
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?defina DATABASE_PASSWORD no .env}
+    # Sem "ports": o banco só existe na rede interna.
+    volumes:
+      - banco:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vksport -d vksport"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/vksport
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      VKSPORT_PAINEL_ESPACO_ID: ${VKSPORT_PAINEL_ESPACO_ID:?defina VKSPORT_PAINEL_ESPACO_ID no .env}
+      VKSPORT_DONO_EMAIL: ${VKSPORT_DONO_EMAIL:-}
+      VKSPORT_DONO_SENHA: ${VKSPORT_DONO_SENHA:-}
+      # O proxy termina o HTTPS; sem isto a aplicação acha que o pedido chegou em HTTP.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VKSPORT_DOMINIO: ${VKSPORT_DOMINIO:?defina VKSPORT_DOMINIO no .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificados:/data
+
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: vksport
+      PGDATABASE: vksport
+      PGPASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "/backup.sh"]
+
+  vigia:
+    image: curlimages/curl:8.15.0
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VKSPORT_ALERTA_URL: ${VKSPORT_ALERTA_URL:?defina VKSPORT_ALERTA_URL no .env}
+    volumes:
+      - ./vigiar.sh:/vigiar.sh:ro
+    entrypoint: ["sh", "/vigiar.sh"]
+
+volumes:
+  banco:
+  certificados:
