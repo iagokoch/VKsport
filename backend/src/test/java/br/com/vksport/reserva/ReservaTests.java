@@ -2,6 +2,7 @@ package br.com.vksport.reserva;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import br.com.vksport.PainelAutenticado;
 import br.com.vksport.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
@@ -30,7 +31,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, PainelAutenticado.class})
 @SpringBootTest
 @AutoConfigureMockMvc
 class ReservaTests {
