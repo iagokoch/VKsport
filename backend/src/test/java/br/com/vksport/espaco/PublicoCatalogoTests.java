@@ -47,6 +47,15 @@ class PublicoCatalogoTests {
         .containsExactly("Churrasqueira", "Society 1");
     assertThat(resposta)
         .bodyJson()
+        .extractingPath("$.ambientes[1].id")
+        .isEqualTo(quadra.toString());
+    assertThat(resposta).bodyJson().extractingPath("$.ambientes[1].tipo").isEqualTo("QUADRA");
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.ambientes[1].modalidade")
+        .isEqualTo("SOCIETY");
+    assertThat(resposta)
+        .bodyJson()
         .extractingPath("$.ambientes[0].requisitos[0].requerAmbienteId")
         .isEqualTo(quadra.toString());
   }
