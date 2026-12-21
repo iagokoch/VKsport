@@ -49,12 +49,20 @@ class AcessoTests {
   }
 
   @Test
-  void loginAbreSessaoComAcessoSoAoProprioEspaco() {
+  void loginIgnoraMaiusculasNoEmailEAbreASessao() {
     MockHttpSession sessao = entrar("Dono-A@arena.test");
 
-    MvcTestResult resposta = mvc.get().uri(AGENDA).session(sessao).exchange();
+    assertThat(mvc.get().uri(AGENDA).session(sessao).exchange()).hasStatus(HttpStatus.OK);
+  }
 
-    assertThat(resposta).hasStatus(HttpStatus.OK);
+  @Test
+  void donoCancelaAPropriaReserva() {
+    UUID reserva = criarReserva("arena-a");
+
+    MvcTestResult resposta = cancelar(reserva, entrar("dono-a@arena.test"));
+
+    assertThat(resposta).hasStatus(HttpStatus.NO_CONTENT);
+    assertThat(statusDaReserva(reserva)).isEqualTo("CANCELADA");
   }
 
   @Test
@@ -71,16 +79,8 @@ class AcessoTests {
   @Test
   void donoNaoCancelaReservaDeOutroEspaco() {
     UUID reservaDaArenaA = criarReserva("arena-a");
-    MockHttpSession sessao = entrar("dono-b@arena.test");
-    Cookie token = tokenCsrf();
 
-    MvcTestResult resposta =
-        mvc.post()
-            .uri("/api/painel/reservas/" + reservaDaArenaA + "/cancelar")
-            .session(sessao)
-            .cookie(token)
-            .header("X-XSRF-TOKEN", token.getValue())
-            .exchange();
+    MvcTestResult resposta = cancelar(reservaDaArenaA, entrar("dono-b@arena.test"));
 
     assertThat(resposta).hasStatus(HttpStatus.NOT_FOUND);
     assertThat(statusDaReserva(reservaDaArenaA)).isEqualTo("AGUARDANDO_PAGAMENTO");
@@ -118,6 +118,8 @@ class AcessoTests {
   @Test
   void rotaForaDaApiENegada() {
     assertThat(mvc.get().uri("/actuator/env").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    // Sem as páginas de login e logout que o Spring Security gera por padrão.
+    assertThat(mvc.get().uri("/login").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
     assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatus(HttpStatus.OK);
   }
 
@@ -131,6 +133,16 @@ class AcessoTests {
             .exchange();
 
     assertThat(resposta).hasStatus(HttpStatus.BAD_REQUEST);
+  }
+
+  private MvcTestResult cancelar(UUID reserva, MockHttpSession sessao) {
+    Cookie token = tokenCsrf();
+    return mvc.post()
+        .uri("/api/painel/reservas/" + reserva + "/cancelar")
+        .session(sessao)
+        .cookie(token)
+        .header("X-XSRF-TOKEN", token.getValue())
+        .exchange();
   }
 
   private MockHttpSession entrar(String email) {
