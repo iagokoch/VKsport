@@ -33,6 +33,7 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 - Backend, dentro de `backend/`: `sh ./mvnw verify` confere a formatação (Spotless), as fronteiras entre módulos (Spring Modulith) e roda todos os testes contra um Postgres 18 real.
 - Formatar o código: `sh ./mvnw spotless:apply`.
 - Postgres local: copie `.env.example` para `.env`, troque a senha e rode `docker compose up -d`. O banco sobe na porta 5433.
+- Aplicação para teste, dentro de `backend/`: `sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo`. Para testar o painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente, com valores descartáveis que não são gravados em arquivo. Ao terminar, encerre também o processo Java que continuar escutando na 8080 (acontece no Windows).
 - Front: ainda não existe. Proposta quando existir: `npm run lint && npm test`.
 
 ## Escopo
