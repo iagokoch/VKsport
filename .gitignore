@@ -24,3 +24,6 @@ build/
 # Lixo
 *.log
 .DS_Store
+
+# Worktrees temporárias do squad
+.squad/worktrees/
