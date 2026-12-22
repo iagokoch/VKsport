@@ -1,5 +1,8 @@
 # O Caddy emite e renova o certificado do domínio. Só a API sai para a internet.
 {$VKSPORT_DOMINIO} {
+	request_body {
+		max_size 1MB
+	}
 	handle /api/* {
 		reverse_proxy backend:8080
 	}
