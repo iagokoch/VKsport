@@ -17,6 +17,7 @@ Todos os comandos rodam dentro de `deploy/`.
 
 4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo.
 5. Com a conta criada, apague o valor de `VKSPORT_DONO_SENHA` no `.env` e rode `docker compose up -d` outra vez. Em branco, ou com outra senha, a conta não muda.
+6. Rode `docker compose restart backup` para gerar um dump já com o Espaço e a conta. O da primeira subida tem só o esquema.
 
 ## Atualizar
 
