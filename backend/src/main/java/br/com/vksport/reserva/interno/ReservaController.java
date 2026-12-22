@@ -1,11 +1,12 @@
 package br.com.vksport.reserva.interno;
 
+import br.com.vksport.acesso.ContaDoPainel;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,12 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 class ReservaController {
 
   private final ReservaService reservas;
-  private final UUID espacoDoPainel;
 
-  ReservaController(
-      ReservaService reservas, @Value("${vksport.painel.espaco-id}") UUID espacoDoPainel) {
+  ReservaController(ReservaService reservas) {
     this.reservas = reservas;
-    this.espacoDoPainel = espacoDoPainel;
   }
 
   @PostMapping("/api/publico/{slug}/reservas")
@@ -34,9 +32,10 @@ class ReservaController {
   @PostMapping("/api/painel/reservas/{reservaId}/cancelar")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void cancelar(
+      @AuthenticationPrincipal ContaDoPainel conta,
       @PathVariable UUID reservaId,
       @Valid @RequestBody(required = false) CancelamentoParcial pedido) {
-    reservas.cancelar(espacoDoPainel, reservaId, pedido == null ? null : pedido.itens());
+    reservas.cancelar(conta.espacoId(), reservaId, pedido == null ? null : pedido.itens());
   }
 
   record CancelamentoParcial(@NotEmpty Set<UUID> itens) {}
@@ -44,7 +43,7 @@ class ReservaController {
   /** Enquanto não há pagamento, o dono ou funcionário confirma a reserva à mão. */
   @PostMapping("/api/painel/reservas/{reservaId}/aprovar")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void aprovar(@PathVariable UUID reservaId) {
-    reservas.aprovar(espacoDoPainel, reservaId);
+  void aprovar(@AuthenticationPrincipal ContaDoPainel conta, @PathVariable UUID reservaId) {
+    reservas.aprovar(conta.espacoId(), reservaId);
   }
 }

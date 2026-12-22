@@ -11,6 +11,14 @@ public class ErroDeNegocio extends ErrorResponseException {
     super(status, criarProblema(status, titulo, detalhe), null);
   }
 
+  public static ErroDeNegocio naoAutenticado(String detalhe) {
+    return new ErroDeNegocio(HttpStatus.UNAUTHORIZED, "Não autenticado", detalhe);
+  }
+
+  public static ErroDeNegocio acessoNegado(String detalhe) {
+    return new ErroDeNegocio(HttpStatus.FORBIDDEN, "Acesso negado", detalhe);
+  }
+
   public static ErroDeNegocio naoEncontrado(String detalhe) {
     return new ErroDeNegocio(HttpStatus.NOT_FOUND, "Não encontrado", detalhe);
   }
