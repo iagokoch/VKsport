@@ -1,0 +1,16 @@
+{
+  "versao": 1,
+  "base": "main",
+  "branch": "feat/{issue}",
+  "comandos": {
+    "instalar": null,
+    "testar": "cd backend && sh ./mvnw verify",
+    "lint": "cd backend && sh ./mvnw spotless:check",
+    "tipos": null,
+    "build": "cd backend && sh ./mvnw -DskipTests package",
+    "subir": "cd backend && sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo"
+  },
+  "qa": { "url": "http://localhost:8080" },
+  "semQa": ["docs/**", "**/*.md"],
+  "limiteCiclos": 5
+}
