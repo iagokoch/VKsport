@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -61,8 +62,37 @@ class PublicoCatalogoTests {
   }
 
   @Test
+  void mostraORequisitoPorTipoComADescricaoDoTipo() {
+    UUID salao = criarAmbiente(criarEspaco("arena-por-tipo"), "Salão", "SALAO", null);
+    jdbcClient
+        .sql("INSERT INTO ambiente_requisito (ambiente_id, requer_tipo) VALUES (:salao, 'QUADRA')")
+        .param("salao", salao)
+        .update();
+
+    MvcTestResult resposta = mvc.get().uri("/api/publico/arena-por-tipo").exchange();
+
+    assertThat(resposta).hasStatus(HttpStatus.OK);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.ambientes[0].requisitos[0].requerTipo")
+        .isEqualTo("QUADRA");
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.ambientes[0].requisitos[0].requerAmbienteId")
+        .isNull();
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.ambientes[0].requisitos[0].descricao")
+        .isEqualTo("uma quadra");
+  }
+
+  @Test
   void linkDeEspacoInexistenteResponde404() {
-    assertThat(mvc.get().uri("/api/publico/nao-existe").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+    MvcTestResult resposta = mvc.get().uri("/api/publico/nao-existe").exchange();
+
+    assertThat(resposta).hasStatus(HttpStatus.NOT_FOUND);
+    assertThat(resposta).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    assertThat(resposta).bodyJson().extractingPath("$.detail").isEqualTo("Espaço não encontrado.");
   }
 
   private UUID criarEspaco(String slug) {
