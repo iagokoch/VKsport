@@ -1,12 +1,12 @@
 # Publicação em um servidor
 
-Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o servidor. Publique só depois de o login do painel (#53) estar na `main`.
+Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o servidor.
 
 ## Primeira vez
 
 Todos os comandos rodam dentro de `deploy/`.
 
-1. `cp .env.example .env` e preencha. Deixe `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` em branco e gere o id do Espaço com `uuidgen`.
+1. `cp .env.example .env && chmod 600 .env` e preencha. Deixe `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` em branco e gere o id do Espaço com `uuidgen`.
 2. `docker compose up -d --build` e espere `docker compose logs backend` mostrar `Started BackendApplication`.
 3. Crie o Espaço com o id do passo 1:
 
@@ -15,15 +15,16 @@ Todos os comandos rodam dentro de `deploy/`.
      "INSERT INTO espaco (id, nome, slug, fuso) VALUES ('<id>', '<nome>', '<slug>', 'America/Sao_Paulo')"
    ```
 
-4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo. Trocar a senha no `.env` depois não altera a conta já criada.
+4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo.
+5. Com a conta criada, apague o valor de `VKSPORT_DONO_SENHA` no `.env` e rode `docker compose up -d` outra vez. Em branco, ou com outra senha, a conta não muda.
 
 ## Atualizar
 
-`git pull --ff-only && docker compose up -d --build`
+`git pull --ff-only && docker compose pull --ignore-buildable && docker compose build --pull && docker compose up -d`
 
 ## Backup e restauração
 
-O serviço `backup` grava um dump por dia em `deploy/backups/` e guarda 14 dias. Os arquivos ficam no próprio servidor e têm dados pessoais: copie-os para fora dele, cifrados.
+O serviço `backup` grava um dump por dia em `deploy/backups/` e guarda 14 dias. Os arquivos ficam no próprio servidor, são do root e têm dados pessoais: copie-os com `sudo` para fora dele, cifrados.
 
 Para restaurar: `sh restaurar.sh vksport-AAAAMMDDTHHMMSSZ.dump`
 
