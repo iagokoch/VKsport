@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.vksport.PainelAutenticado;
 import br.com.vksport.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -238,6 +241,55 @@ class AgendaTests {
                 java.nio.charset.StandardCharsets.UTF_8))
         .contains(reserva.toString(), "Jogador da agenda", "2027-01-05T22:00:00Z")
         .doesNotContain(reservaFora.toString(), fora.toString());
+  }
+
+  @Test
+  void painelTrazSlugPrecoEQuadrasLivresDoSalao() throws Exception {
+    jdbc.sql(
+            "INSERT INTO espaco(id,nome,slug,fuso) VALUES (:id,'Painel',:slug,'America/Sao_Paulo') ON CONFLICT(id) DO NOTHING")
+        .param("id", painel)
+        .param("slug", "painel-" + painel)
+        .update();
+    String slug =
+        jdbc.sql("SELECT slug FROM espaco WHERE id=:id")
+            .param("id", painel)
+            .query(String.class)
+            .single();
+    Arena arena = new Arena(painel, slug);
+    UUID quadra = ambiente(arena, "QUADRA", "SOCIETY");
+    UUID salao = ambiente(arena, "SALAO", null);
+    horario(arena, quadra, "09:00", "10:00");
+    UUID horarioDoSalao = horario(arena, salao, "14:00", "22:00");
+    jdbc.sql("UPDATE horario SET preco=NULL WHERE id=:id").param("id", horarioDoSalao).update();
+    jdbc.sql(
+            "INSERT INTO horario_preco_modalidade(horario_id,modalidade,preco) VALUES (:id,'SOCIETY',400),(:id,'FUTSAL',380),(:id,'FUTEVOLEI',350)")
+        .param("id", horarioDoSalao)
+        .update();
+
+    var resposta = mvc.get().uri("/api/painel/agenda?data=2027-01-05").exchange();
+
+    assertThat(resposta).hasStatus(HttpStatus.OK);
+    assertThat(resposta).bodyJson().extractingPath("$.slug").isEqualTo(slug);
+    String corpo =
+        resposta.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    String daQuadra = "$.ambientes[?(@.id=='" + quadra + "')].horarios[0]";
+    String doSalao = "$.ambientes[?(@.id=='" + salao + "')].horarios[0]";
+    assertThat(JsonPath.<List<Object>>read(corpo, daQuadra + ".preco")).containsExactly(100.0);
+    assertThat(JsonPath.<List<Object>>read(corpo, daQuadra + ".quadrasDisponiveis[*]")).isEmpty();
+    assertThat(JsonPath.<List<Object>>read(corpo, doSalao + ".preco")).containsOnlyNulls();
+    assertThat(
+            JsonPath.<List<Map<String, Object>>>read(
+                corpo, doSalao + ".quadrasDisponiveis[?(@.id=='" + quadra + "')]"))
+        .containsExactly(
+            Map.of(
+                "id",
+                quadra.toString(),
+                "nome",
+                "Ambiente",
+                "modalidade",
+                "SOCIETY",
+                "preco",
+                400.0));
   }
 
   @Test

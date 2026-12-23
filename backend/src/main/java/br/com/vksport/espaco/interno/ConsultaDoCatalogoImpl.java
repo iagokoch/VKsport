@@ -34,9 +34,7 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
 
   @Override
   public Optional<EspacoConsultado> buscarEspaco(String slug) {
-    return espacos
-        .findBySlug(slug)
-        .map(espaco -> new EspacoConsultado(espaco.getId(), ZoneId.of(espaco.getFuso())));
+    return espacos.findBySlug(slug).map(this::consultado);
   }
 
   @Override
@@ -75,6 +73,10 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
         .toList();
   }
 
+  private EspacoConsultado consultado(Espaco espaco) {
+    return new EspacoConsultado(espaco.getId(), espaco.getSlug(), ZoneId.of(espaco.getFuso()));
+  }
+
   private String descrever(AmbienteRequisito requisito) {
     return requisito.getRequerTipo() != null
         ? requisito.getRequerTipo().descricao()
@@ -86,7 +88,7 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
 
   @Override
   public Optional<EspacoConsultado> buscarEspaco(UUID id) {
-    return espacos.findById(id).map(e -> new EspacoConsultado(e.getId(), ZoneId.of(e.getFuso())));
+    return espacos.findById(id).map(this::consultado);
   }
 
   @Override
