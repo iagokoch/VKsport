@@ -25,9 +25,10 @@ class Reserva {
   private String nome;
   private String whatsapp;
   private BigDecimal valor;
+  private BigDecimal valorCalculado;
 
   @Enumerated(EnumType.STRING)
-  private StatusDaReserva status = StatusDaReserva.AGUARDANDO_PAGAMENTO;
+  private StatusDaReserva status;
 
   @OneToMany(cascade = CascadeType.ALL)
   @JoinColumn(name = "reserva_id", nullable = false)
@@ -41,12 +42,15 @@ class Reserva {
       String nome,
       String whatsapp,
       BigDecimal valor,
+      StatusDaReserva status,
       List<ReservaAmbiente> itens) {
     this.espacoId = espacoId;
     this.data = data;
     this.nome = nome;
     this.whatsapp = whatsapp;
     this.valor = valor;
+    this.valorCalculado = valor;
+    this.status = status;
     this.itens = itens;
   }
 
@@ -60,6 +64,10 @@ class Reserva {
 
   List<ReservaAmbiente> getItens() {
     return itens;
+  }
+
+  void ajustarValor(BigDecimal novoValor) {
+    this.valor = novoValor;
   }
 
   void aprovar() {
