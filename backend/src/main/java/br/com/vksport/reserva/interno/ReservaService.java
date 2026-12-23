@@ -53,14 +53,20 @@ class ReservaService {
   @Transactional
   ReservaCriada criar(String slug, NovaReserva nova) {
     return registrar(
-        exigirEspaco(catalogo.buscarEspaco(slug)), nova, StatusDaReserva.AGUARDANDO_PAGAMENTO);
+        exigirEspaco(catalogo.buscarEspaco(slug)),
+        nova,
+        StatusDaReserva.AGUARDANDO_PAGAMENTO,
+        OrigemDaReserva.LINK_PUBLICO);
   }
 
   /** O balcão segue as mesmas regras do link público, no Espaço da conta. */
   @Transactional
   ReservaCriada lancarNoBalcao(UUID espacoId, NovaReservaDoBalcao lancamento) {
     return registrar(
-        exigirEspaco(catalogo.buscarEspaco(espacoId)), lancamento.pedido(), lancamento.status());
+        exigirEspaco(catalogo.buscarEspaco(espacoId)),
+        lancamento.pedido(),
+        lancamento.status(),
+        OrigemDaReserva.PAINEL);
   }
 
   private EspacoConsultado exigirEspaco(Optional<EspacoConsultado> espaco) {
@@ -69,7 +75,7 @@ class ReservaService {
 
   /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
   private ReservaCriada registrar(
-      EspacoConsultado espaco, NovaReserva nova, StatusDaReserva status) {
+      EspacoConsultado espaco, NovaReserva nova, StatusDaReserva status, OrigemDaReserva origem) {
     List<AmbienteConsultado> ambientes =
         nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
     List<ItemCriado> criados = new ArrayList<>();
@@ -88,7 +94,14 @@ class ReservaService {
     Reserva reserva =
         reservas.saveAndFlush(
             new Reserva(
-                espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, status, itens));
+                espaco.id(),
+                nova.data(),
+                nova.nome(),
+                nova.whatsapp(),
+                valor,
+                status,
+                origem,
+                itens));
     registrarOcupacoes(espaco.id(), reserva, criados);
     List<ItemCriado> comIds =
         IntStream.range(0, criados.size())
@@ -100,6 +113,10 @@ class ReservaService {
   @Transactional
   void ajustarValor(UUID espacoId, UUID reservaId, BigDecimal novoValor) {
     Reserva reserva = buscarReserva(espacoId, reservaId);
+    if (reserva.getOrigem() != OrigemDaReserva.PAINEL) {
+      throw ErroDeNegocio.regraViolada(
+          "Só uma reserva lançada no painel pode ter o valor ajustado.");
+    }
     if (reserva.getStatus() != StatusDaReserva.AGUARDANDO_PAGAMENTO) {
       throw ErroDeNegocio.regraViolada(
           "Só uma reserva aguardando pagamento pode ter o valor ajustado.");
