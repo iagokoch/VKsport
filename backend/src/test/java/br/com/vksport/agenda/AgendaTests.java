@@ -94,7 +94,7 @@ class AgendaTests {
   private UUID ocupar(Arena arena, UUID ambiente, String inicio, String fim) {
     UUID reserva =
         jdbc.sql(
-                "INSERT INTO reserva(espaco_id,data,nome,whatsapp,valor) VALUES (:espaco,'2027-01-05','Jogador da agenda','contato de teste',100) RETURNING id")
+                "INSERT INTO reserva(espaco_id,data,nome,whatsapp,valor,valor_calculado) VALUES (:espaco,'2027-01-05','Jogador da agenda','contato de teste',100,100) RETURNING id")
             .param("espaco", arena.id())
             .query(UUID.class)
             .single();

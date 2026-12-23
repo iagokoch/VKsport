@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -47,13 +48,27 @@ class ReservaService {
     this.relogio = relogio;
   }
 
-  /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
+  /** O pedido do link público sempre nasce aguardando pagamento. */
   @Transactional
   ReservaCriada criar(String slug, NovaReserva nova) {
-    EspacoConsultado espaco =
-        catalogo
-            .buscarEspaco(slug)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
+    return registrar(
+        exigirEspaco(catalogo.buscarEspaco(slug)), nova, StatusDaReserva.AGUARDANDO_PAGAMENTO);
+  }
+
+  /** O balcão segue as mesmas regras do link público, no Espaço da conta. */
+  @Transactional
+  ReservaCriada lancarNoBalcao(UUID espacoId, NovaReservaDoBalcao lancamento) {
+    return registrar(
+        exigirEspaco(catalogo.buscarEspaco(espacoId)), lancamento.pedido(), lancamento.status());
+  }
+
+  private EspacoConsultado exigirEspaco(Optional<EspacoConsultado> espaco) {
+    return espaco.orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
+  }
+
+  /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
+  private ReservaCriada registrar(
+      EspacoConsultado espaco, NovaReserva nova, StatusDaReserva status) {
     List<AmbienteConsultado> ambientes =
         nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
     List<ItemCriado> criados = new ArrayList<>();
@@ -71,7 +86,8 @@ class ReservaService {
         criados.stream().map(ItemCriado::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
     Reserva reserva =
         reservas.saveAndFlush(
-            new Reserva(espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, itens));
+            new Reserva(
+                espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, status, itens));
     registrarOcupacoes(espaco.id(), reserva, criados);
     List<ItemCriado> comIds =
         IntStream.range(0, criados.size())
@@ -81,11 +97,18 @@ class ReservaService {
   }
 
   @Transactional
+  void ajustarValor(UUID espacoId, UUID reservaId, BigDecimal novoValor) {
+    Reserva reserva = buscarReserva(espacoId, reservaId);
+    if (reserva.getStatus() != StatusDaReserva.AGUARDANDO_PAGAMENTO) {
+      throw ErroDeNegocio.regraViolada(
+          "Só uma reserva aguardando pagamento pode ter o valor ajustado.");
+    }
+    reserva.ajustarValor(novoValor);
+  }
+
+  @Transactional
   void aprovar(UUID espacoId, UUID reservaId) {
-    Reserva reserva =
-        reservas
-            .findByIdAndEspacoId(reservaId, espacoId)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    Reserva reserva = buscarReserva(espacoId, reservaId);
     if (reserva.getStatus() != StatusDaReserva.AGUARDANDO_PAGAMENTO) {
       throw ErroDeNegocio.regraViolada("Só uma reserva aguardando pagamento pode ser aprovada.");
     }
@@ -98,10 +121,7 @@ class ReservaService {
    */
   @Transactional
   void cancelar(UUID espacoId, UUID reservaId, Set<UUID> itensDoCancelamento) {
-    Reserva reserva =
-        reservas
-            .findByIdAndEspacoId(reservaId, espacoId)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    Reserva reserva = buscarReserva(espacoId, reservaId);
     if (reserva.getStatus() == StatusDaReserva.CANCELADA) {
       throw ErroDeNegocio.regraViolada("Essa reserva já foi cancelada.");
     }
@@ -123,6 +143,12 @@ class ReservaService {
     if (restantes.isEmpty()) {
       reserva.cancelar();
     }
+  }
+
+  private Reserva buscarReserva(UUID espacoId, UUID reservaId) {
+    return reservas
+        .findByIdAndEspacoId(reservaId, espacoId)
+        .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
   }
 
   /**
