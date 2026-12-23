@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -271,12 +272,20 @@ class ReservaService {
     }
     try {
       ocupacoes.saveAllAndFlush(novas);
+    } catch (CannotAcquireLockException deadlock) {
+      // A EXCLUDE grava antes de conferir: dois pedidos simultâneos esperam um pelo outro e o banco
+      // aborta um deles. É a mesma sobreposição, recusada de outro jeito.
+      throw horarioJaReservado();
     } catch (DataIntegrityViolationException erro) {
       String causa = NestedExceptionUtils.getMostSpecificCause(erro).getMessage();
       if (causa == null || !causa.contains(RESTRICAO_DE_SOBREPOSICAO)) {
         throw erro;
       }
-      throw ErroDeNegocio.conflito("Esse horário acabou de ser reservado por outra pessoa.");
+      throw horarioJaReservado();
     }
+  }
+
+  private ErroDeNegocio horarioJaReservado() {
+    return ErroDeNegocio.conflito("Esse horário acabou de ser reservado por outra pessoa.");
   }
 }
