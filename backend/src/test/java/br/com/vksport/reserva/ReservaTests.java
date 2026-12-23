@@ -656,7 +656,7 @@ class ReservaTests {
   @Test
   void ajustarOValorPreservaOValorCalculado() {
     Arena painel = criarArenaDoPainel();
-    UUID reserva = reservaDoPainelAguardandoPagamento(painel);
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(painel);
     assertThat(valorDa(reserva, "valor_calculado")).isEqualByComparingTo("100.00");
 
     for (String novoValor : List.of("200.00", "0", "75.50")) {
@@ -670,9 +670,9 @@ class ReservaTests {
   @Test
   void naoAjustaReservaPagaOuCancelada() {
     Arena painel = criarArenaDoPainel();
-    UUID paga = reservaDoPainelAguardandoPagamento(painel);
+    UUID paga = reservaDoBalcaoAguardandoPagamento(painel);
     aprovar(paga);
-    UUID cancelada = reservaDoPainelAguardandoPagamento(painel);
+    UUID cancelada = reservaDoBalcaoAguardandoPagamento(painel);
     cancelar(cancelada, null);
 
     for (UUID reserva : List.of(paga, cancelada)) {
@@ -682,8 +682,19 @@ class ReservaTests {
   }
 
   @Test
+  void naoAjustaReservaFeitaPeloLink() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reserva = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+
+    assertThat(ajustar(reserva, "{\"valor\": 1}")).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("100.00");
+  }
+
+  @Test
   void recusaValorAusenteNegativoOuComMaisDeDuasCasas() {
-    UUID reserva = reservaDoPainelAguardandoPagamento(criarArenaDoPainel());
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(criarArenaDoPainel());
 
     for (String corpo :
         List.of("{}", "{\"valor\": null}", "{\"valor\": -0.01}", "{\"valor\": 10.001}")) {
@@ -695,7 +706,7 @@ class ReservaTests {
   /** Sem travar a linha, o ajuste lê o status antigo e o regrava por cima da aprovação. */
   @Test
   void ajusteEsperaAAprovacaoEmAndamentoENaoADesfaz() throws Exception {
-    UUID reserva = reservaDoPainelAguardandoPagamento(criarArenaDoPainel());
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(criarArenaDoPainel());
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
       Future<MvcTestResult> ajuste =
@@ -781,10 +792,10 @@ class ReservaTests {
         .update();
   }
 
-  private UUID reservaDoPainelAguardandoPagamento(Arena painel) {
+  private UUID reservaDoBalcaoAguardandoPagamento(Arena painel) {
     UUID quadra = criarQuadra(painel);
     UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
-    return idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+    return idDaReserva(lancar(TERCA, item(quadra, horario), false));
   }
 
   private MvcTestResult ajustar(UUID reservaId, String corpoJson) {

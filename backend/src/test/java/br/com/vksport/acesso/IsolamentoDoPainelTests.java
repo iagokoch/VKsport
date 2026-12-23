@@ -202,8 +202,10 @@ class IsolamentoDoPainelTests {
   private UUID criarReservaDeA() {
     return jdbc.sql(
             """
-            INSERT INTO reserva (espaco_id, data, nome, whatsapp, status, valor, valor_calculado)
-            VALUES (:e, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 100, 100)
+            INSERT INTO reserva
+              (espaco_id, data, nome, whatsapp, status, origem, valor, valor_calculado)
+            VALUES (:e, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 'PAINEL',
+              100, 100)
             RETURNING id
             """)
         .param("e", espacoA)

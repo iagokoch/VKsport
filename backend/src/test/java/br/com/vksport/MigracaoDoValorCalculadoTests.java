@@ -21,7 +21,7 @@ class MigracaoDoValorCalculadoTests {
   @Autowired private JdbcClient jdbcClient;
 
   @Test
-  void reservaJaExistenteRecebeOValorComoCalculado() {
+  void reservaJaExistenteRecebeOValorComoCalculadoEAOrigemDoLink() {
     jdbcClient.sql("CREATE DATABASE antes_do_valor_calculado").update();
     DriverManagerDataSource banco =
         new DriverManagerDataSource(
@@ -47,5 +47,7 @@ class MigracaoDoValorCalculadoTests {
     BigDecimal calculado =
         antigo.sql("SELECT valor_calculado FROM reserva").query(BigDecimal.class).single();
     assertThat(calculado).isEqualByComparingTo("123.45");
+    assertThat(antigo.sql("SELECT origem FROM reserva").query(String.class).single())
+        .isEqualTo("LINK_PUBLICO");
   }
 }

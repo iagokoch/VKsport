@@ -30,6 +30,9 @@ class Reserva {
   @Enumerated(EnumType.STRING)
   private StatusDaReserva status;
 
+  @Enumerated(EnumType.STRING)
+  private OrigemDaReserva origem;
+
   @OneToMany(cascade = CascadeType.ALL)
   @JoinColumn(name = "reserva_id", nullable = false)
   private List<ReservaAmbiente> itens;
@@ -43,6 +46,7 @@ class Reserva {
       String whatsapp,
       BigDecimal valor,
       StatusDaReserva status,
+      OrigemDaReserva origem,
       List<ReservaAmbiente> itens) {
     this.espacoId = espacoId;
     this.data = data;
@@ -51,6 +55,7 @@ class Reserva {
     this.valor = valor;
     this.valorCalculado = valor;
     this.status = status;
+    this.origem = origem;
     this.itens = itens;
   }
 
@@ -60,6 +65,10 @@ class Reserva {
 
   StatusDaReserva getStatus() {
     return status;
+  }
+
+  OrigemDaReserva getOrigem() {
+    return origem;
   }
 
   List<ReservaAmbiente> getItens() {
