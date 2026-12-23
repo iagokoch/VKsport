@@ -2,11 +2,16 @@ package br.com.vksport.reserva.interno;
 
 import br.com.vksport.acesso.ContaDoPainel;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import java.math.BigDecimal;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +32,27 @@ class ReservaController {
   ReservaCriada criar(@PathVariable String slug, @Valid @RequestBody NovaReserva pedido) {
     return reservas.criar(slug, pedido);
   }
+
+  @PostMapping("/api/painel/reservas")
+  @ResponseStatus(HttpStatus.CREATED)
+  ReservaCriada lancar(
+      @AuthenticationPrincipal ContaDoPainel conta,
+      @Valid @RequestBody NovaReservaDoBalcao lancamento) {
+    return reservas.lancarNoBalcao(conta.espacoId(), lancamento);
+  }
+
+  @PatchMapping("/api/painel/reservas/{reservaId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void ajustarValor(
+      @AuthenticationPrincipal ContaDoPainel conta,
+      @PathVariable UUID reservaId,
+      @Valid @RequestBody AjusteDeValor ajuste) {
+    reservas.ajustarValor(conta.espacoId(), reservaId, ajuste.valor());
+  }
+
+  /** Os limites são os da coluna {@code numeric(10,2)}; zero vale, para bloquear a agenda. */
+  record AjusteDeValor(
+      @NotNull @PositiveOrZero @Digits(integer = 8, fraction = 2) BigDecimal valor) {}
 
   /** Sem corpo, cancela a reserva inteira; com {@code itens}, só esses itens. */
   @PostMapping("/api/painel/reservas/{reservaId}/cancelar")

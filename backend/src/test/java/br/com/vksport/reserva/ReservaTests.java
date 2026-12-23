@@ -1,6 +1,7 @@
 package br.com.vksport.reserva;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import br.com.vksport.PainelAutenticado;
 import br.com.vksport.TestcontainersConfiguration;
@@ -30,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Import({TestcontainersConfiguration.class, PainelAutenticado.class})
 @SpringBootTest
@@ -44,6 +46,7 @@ class ReservaTests {
 
   @Autowired private MockMvcTester mvc;
   @Autowired private JdbcClient jdbcClient;
+  @Autowired private TransactionTemplate transacao;
 
   @Value("${vksport.painel.espaco-id}")
   private UUID espacoDoPainel;
@@ -332,11 +335,17 @@ class ReservaTests {
     UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
     UUID quadra = criarQuadra(arena);
     UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    nomear(quadra, "Quadra do Salão");
     assertThat(reservar(arena, TERCA, item(quadra, horarioDaQuadra))).hasStatus(HttpStatus.CREATED);
 
     MvcTestResult resposta = reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao));
 
     assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.detail")
+        .asString()
+        .contains("Quadra do Salão, das 14:00 às 22:00");
     assertThat(contar("ocupacao WHERE ambiente_id = '" + salao + "'")).isZero();
   }
 
@@ -544,6 +553,315 @@ class ReservaTests {
     assertThat(comAQuadraExigidaIncluida).hasStatus(HttpStatus.CREATED);
   }
 
+  @Test
+  void balcaoLancaReservaJaPaga() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    MvcTestResult resposta = lancar(TERCA, item(quadra, horario), true);
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(resposta).bodyJson().extractingPath("$.status").isEqualTo("PAGA");
+    assertThat(statusDa(idDaReserva(resposta))).isEqualTo("PAGA");
+    assertThat(
+            contar(
+                "reserva WHERE id = '%s' AND espaco_id = '%s'"
+                    .formatted(idDaReserva(resposta), painel.id())))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void balcaoLancaReservaAindaNaoPaga() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    MvcTestResult resposta = lancar(TERCA, item(quadra, horario), false);
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(statusDa(idDaReserva(resposta))).isEqualTo("AGUARDANDO_PAGAMENTO");
+  }
+
+  @Test
+  void balcaoSegueAsValidacoesDoLinkPublico() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID dezenove = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID vinteUma = criarHorario(painel, quadra, TODOS_OS_DIAS, "21:00", "22:00", "100.00");
+    UUID soDeQuarta = criarHorario(painel, quadra, "{3}", "08:00", "09:00", "100.00");
+    UUID churrasqueira = criarAmbiente(painel, "CHURRASQUEIRA", null);
+    criarRequisito(churrasqueira, null, "QUADRA");
+    UUID horarioDaChurrasqueira =
+        criarHorario(painel, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+    UUID salao = criarAmbiente(painel, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(painel, salao, "14:00", "22:00");
+
+    Stream.of(
+            lancar(TERCA, item(churrasqueira, horarioDaChurrasqueira), true),
+            lancar(TERCA, item(salao, horarioDoSalao), true),
+            lancar(TERCA, item(quadra, dezenove, vinteUma), true),
+            lancar(TERCA, item(quadra, soDeQuarta), true),
+            lancar(LocalDate.now().minusDays(2), item(quadra, dezenove), true))
+        .forEach(resposta -> assertThat(resposta).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY));
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + quadra + "'")).isZero();
+    assertThat(lancar(TERCA, itemDoSalao(salao, quadra, horarioDoSalao), true))
+        .hasStatus(HttpStatus.CREATED);
+  }
+
+  @Test
+  void balcaoRecusaPedidoSemNomeWhatsappOuSeEstaPaga() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String completo =
+        "{\"data\": \"%s\", \"nome\": \"Bia\", \"whatsapp\": \"1\", \"itens\": [%s], \"paga\": true}"
+            .formatted(TERCA, item(quadra, horario));
+
+    Stream.of("\"nome\": \"Bia\", ", "\"whatsapp\": \"1\", ", ", \"paga\": true")
+        .forEach(campo ->
+            assertThat(lancar(completo.replace(campo, ""))).hasStatus(HttpStatus.BAD_REQUEST));
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + quadra + "'")).isZero();
+  }
+
+  @Test
+  void balcaoEmHorarioOcupadoDa409ESemGravarNada() {
+    Arena painel = criarArenaDoPainel();
+    UUID livre = criarQuadra(painel);
+    UUID ocupada = criarQuadra(painel);
+    UUID horarioLivre = criarHorario(painel, livre, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioOcupado = criarHorario(painel, ocupada, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    assertThat(reservar(painel, TERCA, item(ocupada, horarioOcupado)))
+        .hasStatus(HttpStatus.CREATED);
+    int antes = contar("reserva WHERE espaco_id = '" + painel.id() + "'");
+
+    MvcTestResult resposta =
+        lancar(TERCA, item(livre, horarioLivre) + "," + item(ocupada, horarioOcupado), true);
+
+    assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+    assertThat(contar("reserva WHERE espaco_id = '" + painel.id() + "'")).isEqualTo(antes);
+    assertThat(ocupacoesAtivas(livre)).isZero();
+  }
+
+  @Test
+  void conflitoDizOAmbienteEOHorarioOcupadoSemDadosDeQuemReservou() throws Exception {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    nomear(quadra, "Quadra Central");
+    UUID dezenove = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "19:30", "50.00");
+    UUID dezenoveETrinta = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:30", "20:00", "50.00");
+    assertThat(reservar(painel, TERCA, item(quadra, dezenoveETrinta)))
+        .hasStatus(HttpStatus.CREATED);
+    String osDois = item(quadra, dezenove, dezenoveETrinta);
+
+    for (MvcTestResult resposta :
+        List.of(lancar(TERCA, osDois, true), reservar(painel, TERCA, osDois))) {
+      assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+      assertThat(resposta.getResponse().getContentAsString(StandardCharsets.UTF_8))
+          .contains("Quadra Central, das 19:30 às 20:00")
+          .doesNotContain("Ana", "99999");
+    }
+    assertThat(ocupacoesAtivas(quadra)).isEqualTo(1);
+  }
+
+  @Test
+  void linkPublicoIgnoraPagaNoCorpo() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    MvcTestResult resposta =
+        post(
+            arena,
+            "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"1\", \"itens\": [%s], \"paga\": true}"
+                .formatted(TERCA, item(quadra, horario)));
+
+    assertThat(resposta).hasStatus(HttpStatus.CREATED);
+    assertThat(statusDa(idDaReserva(resposta))).isEqualTo("AGUARDANDO_PAGAMENTO");
+  }
+
+  @Test
+  void ajustarOValorPreservaOValorCalculado() {
+    Arena painel = criarArenaDoPainel();
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(painel);
+    assertThat(valorDa(reserva, "valor_calculado")).isEqualByComparingTo("100.00");
+
+    for (String novoValor : List.of("200.00", "0", "75.50")) {
+      assertThat(ajustar(reserva, "{\"valor\": %s}".formatted(novoValor)))
+          .hasStatus(HttpStatus.NO_CONTENT);
+      assertThat(valorDa(reserva, "valor")).isEqualByComparingTo(novoValor);
+      assertThat(valorDa(reserva, "valor_calculado")).isEqualByComparingTo("100.00");
+    }
+  }
+
+  @Test
+  void naoAjustaReservaPagaOuCancelada() {
+    Arena painel = criarArenaDoPainel();
+    UUID paga = reservaDoBalcaoAguardandoPagamento(painel);
+    aprovar(paga);
+    UUID cancelada = reservaDoBalcaoAguardandoPagamento(painel);
+    cancelar(cancelada, null);
+
+    for (UUID reserva : List.of(paga, cancelada)) {
+      assertThat(ajustar(reserva, "{\"valor\": 200}")).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+      assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("100.00");
+    }
+  }
+
+  @Test
+  void naoAjustaReservaFeitaPeloLink() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID reserva = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+
+    assertThat(ajustar(reserva, "{\"valor\": 1}")).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("100.00");
+  }
+
+  @Test
+  void recusaValorAusenteNegativoOuComMaisDeDuasCasas() {
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(criarArenaDoPainel());
+
+    for (String corpo :
+        List.of("{}", "{\"valor\": null}", "{\"valor\": -0.01}", "{\"valor\": 10.001}")) {
+      assertThat(ajustar(reserva, corpo)).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("100.00");
+  }
+
+  /** Sem travar a linha, o ajuste lê o status antigo e o regrava por cima da aprovação. */
+  @Test
+  void ajusteEsperaAAprovacaoEmAndamentoENaoADesfaz() throws Exception {
+    UUID reserva = reservaDoBalcaoAguardandoPagamento(criarArenaDoPainel());
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<MvcTestResult> ajuste =
+          transacao.execute(aprovacao -> {
+            jdbcClient
+                .sql("UPDATE reserva SET status = 'PAGA' WHERE id = :id")
+                .param("id", reserva)
+                .update();
+            Future<MvcTestResult> pendente =
+                executor.submit(() -> ajustar(reserva, "{\"valor\": 50}"));
+            await().until(() -> contar("pg_locks WHERE NOT granted") > 0);
+            return pendente;
+          });
+
+      assertThat(ajuste.get()).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+      assertThat(statusDa(reserva)).isEqualTo("PAGA");
+    } finally {
+      executor.shutdown();
+    }
+  }
+
+  /** A EXCLUDE também recusa por deadlock, quando cada transação espera a ocupação da outra. */
+  @Test
+  void deadlockNasOcupacoesDa409NoBalcaoENoLinkPublico() throws Exception {
+    Arena painel = criarArenaDoPainel();
+    UUID primeira = criarQuadra(painel);
+    UUID segunda = criarQuadra(painel);
+    UUID horarioDaPrimeira =
+        criarHorario(painel, primeira, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaSegunda =
+        criarHorario(painel, segunda, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String itens = item(primeira, horarioDaPrimeira) + "," + item(segunda, horarioDaSegunda);
+    nomear(segunda, "Quadra Disputada");
+    UUID itemDeOutraData =
+        idsDosItens(reservar(painel, TERCA.plusWeeks(1), item(primeira, horarioDaPrimeira))).get(0);
+    List<Callable<MvcTestResult>> pedidos =
+        List.of(() -> lancar(TERCA, itens, true), () -> reservar(painel, TERCA, itens));
+
+    for (Callable<MvcTestResult> pedido : pedidos) {
+      MvcTestResult resposta = pedirDuranteDeadlock(pedido, primeira, segunda, itemDeOutraData);
+
+      assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+      assertThat(resposta)
+          .bodyJson()
+          .extractingPath("$.detail")
+          .asString()
+          .contains("Quadra Disputada, das 19:00 às 20:00");
+    }
+  }
+
+  /**
+   * Outra transação ocupa a segunda quadra, espera o pedido travar nela e então ocupa a primeira,
+   * que o pedido já gravou. O {@code deadlock_timeout} longo faz o banco abortar sempre o pedido.
+   */
+  private MvcTestResult pedirDuranteDeadlock(
+      Callable<MvcTestResult> pedido, UUID primeira, UUID segunda, UUID itemId) throws Exception {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      return transacao
+          .execute(concorrente -> {
+            concorrente.setRollbackOnly();
+            jdbcClient.sql("SET LOCAL deadlock_timeout = '1min'").update();
+            ocuparNaTerca(segunda, itemId);
+            Future<MvcTestResult> pendente = executor.submit(pedido);
+            await().until(() -> contar("pg_locks WHERE NOT granted") > 0);
+            ocuparNaTerca(primeira, itemId);
+            return pendente;
+          })
+          .get();
+    } finally {
+      executor.shutdown();
+    }
+  }
+
+  /** Outros testes mudam o fuso do Espaço do painel, então o intervalo vem do fuso gravado. */
+  private void ocuparNaTerca(UUID ambienteId, UUID itemId) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO ocupacao (espaco_id, ambiente_id, reserva_ambiente_id, inicio, fim)
+            SELECT id, :ambiente, :item,
+                (:data::date + time '19:00') AT TIME ZONE fuso,
+                (:data::date + time '20:00') AT TIME ZONE fuso
+            FROM espaco WHERE id = :espaco
+            """)
+        .param("espaco", espacoDoPainel)
+        .param("ambiente", ambienteId)
+        .param("item", itemId)
+        .param("data", TERCA.toString())
+        .update();
+  }
+
+  private UUID reservaDoBalcaoAguardandoPagamento(Arena painel) {
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    return idDaReserva(lancar(TERCA, item(quadra, horario), false));
+  }
+
+  private MvcTestResult ajustar(UUID reservaId, String corpoJson) {
+    return mvc.patch()
+        .uri("/api/painel/reservas/" + reservaId)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(corpoJson)
+        .exchange();
+  }
+
+  private BigDecimal valorDa(UUID reservaId, String coluna) {
+    return jdbcClient
+        .sql("SELECT " + coluna + " FROM reserva WHERE id = :id")
+        .param("id", reservaId)
+        .query(BigDecimal.class)
+        .single();
+  }
+
+  private MvcTestResult lancar(LocalDate data, String itensJson, boolean paga) {
+    return lancar(
+        "{\"data\": \"%s\", \"nome\": \"Bia\", \"whatsapp\": \"95999990000\", \"itens\": [%s], \"paga\": %s}"
+            .formatted(data, itensJson, paga));
+  }
+
+  private MvcTestResult lancar(String corpoJson) {
+    return mvc.post()
+        .uri("/api/painel/reservas")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(corpoJson)
+        .exchange();
+  }
+
   private MvcTestResult cancelar(UUID reservaId, String corpoJson) {
     var requisicao = mvc.post().uri("/api/painel/reservas/" + reservaId + "/cancelar");
     if (corpoJson != null) {
@@ -675,6 +993,14 @@ class ReservaTests {
         .param("modalidade", modalidade)
         .query(UUID.class)
         .single();
+  }
+
+  private void nomear(UUID ambienteId, String nome) {
+    jdbcClient
+        .sql("UPDATE ambiente SET nome = :nome WHERE id = :id")
+        .param("nome", nome)
+        .param("id", ambienteId)
+        .update();
   }
 
   private void criarRequisito(UUID ambienteId, UUID requerAmbienteId, String requerTipo) {

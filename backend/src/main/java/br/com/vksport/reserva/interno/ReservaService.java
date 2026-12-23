@@ -13,15 +13,18 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,32 +50,61 @@ class ReservaService {
     this.relogio = relogio;
   }
 
-  /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
+  /** O pedido do link público sempre nasce aguardando pagamento. */
   @Transactional
   ReservaCriada criar(String slug, NovaReserva nova) {
-    EspacoConsultado espaco =
-        catalogo
-            .buscarEspaco(slug)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
+    return registrar(
+        exigirEspaco(catalogo.buscarEspaco(slug)),
+        nova,
+        StatusDaReserva.AGUARDANDO_PAGAMENTO,
+        OrigemDaReserva.LINK_PUBLICO);
+  }
+
+  /** O balcão segue as mesmas regras do link público, no Espaço da conta. */
+  @Transactional
+  ReservaCriada lancarNoBalcao(UUID espacoId, NovaReservaDoBalcao lancamento) {
+    return registrar(
+        exigirEspaco(catalogo.buscarEspaco(espacoId)),
+        lancamento.pedido(),
+        lancamento.status(),
+        OrigemDaReserva.PAINEL);
+  }
+
+  private EspacoConsultado exigirEspaco(Optional<EspacoConsultado> espaco) {
+    return espaco.orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
+  }
+
+  /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
+  private ReservaCriada registrar(
+      EspacoConsultado espaco, NovaReserva nova, StatusDaReserva status, OrigemDaReserva origem) {
     List<AmbienteConsultado> ambientes =
         nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
-    List<ItemCriado> criados = new ArrayList<>();
+    List<ItemValidado> validados = new ArrayList<>();
     List<ReservaAmbiente> itens = new ArrayList<>();
     for (int i = 0; i < nova.itens().size(); i++) {
       ItemDaReserva item = nova.itens().get(i);
       AmbienteConsultado ambiente = ambientes.get(i);
       AmbienteConsultado incluida = buscarQuadraIncluida(espaco, item, ambiente);
       exigirDependencias(ambiente, incluida, ambientes);
-      ItemCriado criado = validarItem(espaco, nova.data(), item, incluida);
-      criados.add(criado);
-      itens.add(new ReservaAmbiente(criado.ambienteId(), criado.valor(), item.horarioIds()));
+      ItemValidado validado = validarItem(espaco, nova.data(), item, ambiente, incluida);
+      validados.add(validado);
+      itens.add(new ReservaAmbiente(ambiente.id(), validado.criado().valor(), item.horarioIds()));
     }
+    List<ItemCriado> criados = validados.stream().map(ItemValidado::criado).toList();
     BigDecimal valor =
         criados.stream().map(ItemCriado::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
     Reserva reserva =
         reservas.saveAndFlush(
-            new Reserva(espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, itens));
-    registrarOcupacoes(espaco.id(), reserva, criados);
+            new Reserva(
+                espaco.id(),
+                nova.data(),
+                nova.nome(),
+                nova.whatsapp(),
+                valor,
+                status,
+                origem,
+                itens));
+    registrarOcupacoes(espaco, nova.data(), reserva, validados);
     List<ItemCriado> comIds =
         IntStream.range(0, criados.size())
             .mapToObj(i -> criados.get(i).comId(reserva.getItens().get(i).getId()))
@@ -81,11 +113,22 @@ class ReservaService {
   }
 
   @Transactional
+  void ajustarValor(UUID espacoId, UUID reservaId, BigDecimal novoValor) {
+    Reserva reserva = buscarReserva(espacoId, reservaId);
+    if (reserva.getOrigem() != OrigemDaReserva.PAINEL) {
+      throw ErroDeNegocio.regraViolada(
+          "Só uma reserva lançada no painel pode ter o valor ajustado.");
+    }
+    if (reserva.getStatus() != StatusDaReserva.AGUARDANDO_PAGAMENTO) {
+      throw ErroDeNegocio.regraViolada(
+          "Só uma reserva aguardando pagamento pode ter o valor ajustado.");
+    }
+    reserva.ajustarValor(novoValor);
+  }
+
+  @Transactional
   void aprovar(UUID espacoId, UUID reservaId) {
-    Reserva reserva =
-        reservas
-            .findByIdAndEspacoId(reservaId, espacoId)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    Reserva reserva = buscarReserva(espacoId, reservaId);
     if (reserva.getStatus() != StatusDaReserva.AGUARDANDO_PAGAMENTO) {
       throw ErroDeNegocio.regraViolada("Só uma reserva aguardando pagamento pode ser aprovada.");
     }
@@ -98,10 +141,7 @@ class ReservaService {
    */
   @Transactional
   void cancelar(UUID espacoId, UUID reservaId, Set<UUID> itensDoCancelamento) {
-    Reserva reserva =
-        reservas
-            .findByIdAndEspacoId(reservaId, espacoId)
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    Reserva reserva = buscarReserva(espacoId, reservaId);
     if (reserva.getStatus() == StatusDaReserva.CANCELADA) {
       throw ErroDeNegocio.regraViolada("Essa reserva já foi cancelada.");
     }
@@ -123,6 +163,12 @@ class ReservaService {
     if (restantes.isEmpty()) {
       reserva.cancelar();
     }
+  }
+
+  private Reserva buscarReserva(UUID espacoId, UUID reservaId) {
+    return reservas
+        .findByIdAndEspacoId(reservaId, espacoId)
+        .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
   }
 
   /**
@@ -185,8 +231,16 @@ class ReservaService {
     }
   }
 
-  private ItemCriado validarItem(
-      EspacoConsultado espaco, LocalDate data, ItemDaReserva item, AmbienteConsultado incluida) {
+  /** O item aceito, com o que ele trava: os Ambientes e, em ordem, os Horários. */
+  private record ItemValidado(
+      ItemCriado criado, List<AmbienteConsultado> travados, List<HorarioConsultado> horarios) {}
+
+  private ItemValidado validarItem(
+      EspacoConsultado espaco,
+      LocalDate data,
+      ItemDaReserva item,
+      AmbienteConsultado ambiente,
+      AmbienteConsultado incluida) {
     List<HorarioConsultado> horarios =
         catalogo.buscarHorariosAtivos(espaco.id(), item.ambienteId(), item.horarioIds()).stream()
             .sorted(Comparator.comparing(HorarioConsultado::inicio))
@@ -203,8 +257,8 @@ class ReservaService {
         throw ErroDeNegocio.regraViolada("Os Horários de um Ambiente precisam ser seguidos.");
       }
     }
-    Instant inicio = data.atTime(horarios.getFirst().inicio()).atZone(espaco.fuso()).toInstant();
-    Instant fim = data.atTime(horarios.getLast().fim()).atZone(espaco.fuso()).toInstant();
+    Instant inicio = instante(espaco, data, horarios.getFirst().inicio());
+    Instant fim = instante(espaco, data, horarios.getLast().fim());
     if (inicio.isBefore(relogio.instant())) {
       throw ErroDeNegocio.regraViolada("Não é possível reservar um horário que já passou.");
     }
@@ -212,8 +266,16 @@ class ReservaService {
         horarios.stream()
             .map(horario -> preco(horario, incluida))
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new ItemCriado(
-        null, item.ambienteId(), incluida == null ? null : incluida.id(), valor, inicio, fim);
+    ItemCriado criado =
+        new ItemCriado(
+            null, ambiente.id(), incluida == null ? null : incluida.id(), valor, inicio, fim);
+    List<AmbienteConsultado> travados =
+        incluida == null ? List.of(ambiente) : List.of(ambiente, incluida);
+    return new ItemValidado(criado, travados, horarios);
+  }
+
+  private Instant instante(EspacoConsultado espaco, LocalDate data, LocalTime hora) {
+    return data.atTime(hora).atZone(espaco.fuso()).toInstant();
   }
 
   /**
@@ -230,27 +292,61 @@ class ReservaService {
     return preco;
   }
 
-  /** O banco recusa a sobreposição; aqui só traduzimos a recusa, sem consultar antes. */
-  private void registrarOcupacoes(UUID espacoId, Reserva reserva, List<ItemCriado> criados) {
-    List<Ocupacao> novas = new ArrayList<>();
-    for (int i = 0; i < criados.size(); i++) {
-      ItemCriado criado = criados.get(i);
+  private void registrarOcupacoes(
+      EspacoConsultado espaco, LocalDate data, Reserva reserva, List<ItemValidado> validados) {
+    for (int i = 0; i < validados.size(); i++) {
       UUID itemId = reserva.getItens().get(i).getId();
-      novas.add(new Ocupacao(espacoId, criado.ambienteId(), itemId, criado.inicio(), criado.fim()));
-      if (criado.quadraIncluidaId() != null) {
-        novas.add(
-            new Ocupacao(
-                espacoId, criado.quadraIncluidaId(), itemId, criado.inicio(), criado.fim()));
+      ItemValidado validado = validados.get(i);
+      for (AmbienteConsultado ambiente : validado.travados()) {
+        ocupar(espaco, data, itemId, ambiente, validado.horarios());
       }
     }
+  }
+
+  /**
+   * Uma ocupação por Ambiente do item, estendida um Horário por vez: assim o banco recusa
+   * exatamente o Horário em conflito, sem consultar antes, mesmo entre pedidos simultâneos.
+   */
+  private void ocupar(
+      EspacoConsultado espaco,
+      LocalDate data,
+      UUID itemId,
+      AmbienteConsultado ambiente,
+      List<HorarioConsultado> horarios) {
+    HorarioConsultado primeiro = horarios.getFirst();
+    Ocupacao ocupacao =
+        new Ocupacao(
+            espaco.id(),
+            ambiente.id(),
+            itemId,
+            instante(espaco, data, primeiro.inicio()),
+            instante(espaco, data, primeiro.fim()));
+    for (HorarioConsultado horario : horarios) {
+      ocupacao.estenderAte(instante(espaco, data, horario.fim()));
+      gravar(ocupacao, ambiente, horario);
+    }
+  }
+
+  /** O banco recusa a sobreposição; aqui só traduzimos a recusa. */
+  private void gravar(Ocupacao ocupacao, AmbienteConsultado ambiente, HorarioConsultado horario) {
     try {
-      ocupacoes.saveAllAndFlush(novas);
+      ocupacoes.saveAndFlush(ocupacao);
+    } catch (CannotAcquireLockException deadlock) {
+      // A EXCLUDE grava antes de conferir: dois pedidos simultâneos esperam um pelo outro e o banco
+      // aborta um deles. É a mesma sobreposição, recusada de outro jeito.
+      throw horarioJaReservado(ambiente, horario);
     } catch (DataIntegrityViolationException erro) {
       String causa = NestedExceptionUtils.getMostSpecificCause(erro).getMessage();
       if (causa == null || !causa.contains(RESTRICAO_DE_SOBREPOSICAO)) {
         throw erro;
       }
-      throw ErroDeNegocio.conflito("Esse horário acabou de ser reservado por outra pessoa.");
+      throw horarioJaReservado(ambiente, horario);
     }
+  }
+
+  private ErroDeNegocio horarioJaReservado(AmbienteConsultado ambiente, HorarioConsultado horario) {
+    return ErroDeNegocio.conflito(
+        "%s, das %s às %s: esse horário acabou de ser reservado por outra pessoa."
+            .formatted(ambiente.nome(), horario.inicio(), horario.fim()));
   }
 }

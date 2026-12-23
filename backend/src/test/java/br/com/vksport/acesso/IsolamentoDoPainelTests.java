@@ -65,11 +65,59 @@ class IsolamentoDoPainelTests {
         mvc.get().uri("/api/painel/agenda?data=2027-01-05").session(entrarComoB()).exchange();
 
     assertThat(resposta).hasStatus(HttpStatus.OK);
-    assertThat(
-            JsonPath.<java.util.List<String>>read(
-                resposta.getResponse().getContentAsString(), "$.ambientes[*].id"))
-        .contains(quadraB.toString())
-        .doesNotContain(quadraA.toString());
+    String corpo = resposta.getResponse().getContentAsString();
+    assertThat(corpo).contains(quadraB.toString()).doesNotContain(quadraA.toString());
+    assertThat(JsonPath.<String>read(corpo, "$.slug")).isEqualTo("isola-b");
+  }
+
+  @Test
+  void naoAjustaOValorDeReservaAlheia() {
+    UUID reserva = criarReservaDeA();
+
+    assertThat(enviar(HttpMethod.PATCH, "/api/painel/reservas/" + reserva, "{\"valor\":1}"))
+        .hasStatus(HttpStatus.NOT_FOUND);
+    assertThat(contar("reserva WHERE id = '" + reserva + "' AND valor = 100")).isEqualTo(1);
+  }
+
+  @Test
+  void naoLancaReservaComAmbienteAlheio() {
+    int antes = contar("reserva");
+
+    assertThat(enviar(HttpMethod.POST, "/api/painel/reservas", lancamentoNaQuadraA()))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(contar("reserva")).isEqualTo(antes);
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + quadraA + "'")).isZero();
+  }
+
+  @Test
+  void lancarEAjustarSemSessaoDao401ESemTokenCsrfDao403() {
+    UUID reserva = criarReservaDeA();
+    Cookie token = tokenCsrf();
+    MockHttpSession sessao = entrarComoB();
+
+    for (var rota :
+        java.util.Map.of(
+                "/api/painel/reservas",
+                HttpMethod.POST,
+                "/api/painel/reservas/" + reserva,
+                HttpMethod.PATCH)
+            .entrySet()) {
+      assertThat(
+              mvc.method(rota.getValue())
+                  .uri(rota.getKey())
+                  .cookie(token)
+                  .header("X-XSRF-TOKEN", token.getValue())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{}"))
+          .hasStatus(HttpStatus.UNAUTHORIZED);
+      assertThat(
+              mvc.method(rota.getValue())
+                  .uri(rota.getKey())
+                  .session(sessao)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{}"))
+          .hasStatus(HttpStatus.FORBIDDEN);
+    }
   }
 
   @Test
@@ -115,16 +163,7 @@ class IsolamentoDoPainelTests {
 
   @Test
   void naoAprovaReservaAlheia() {
-    UUID reserva =
-        jdbc.sql(
-                """
-                INSERT INTO reserva (espaco_id, data, nome, whatsapp, status, valor)
-                VALUES (:e, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 100)
-                RETURNING id
-                """)
-            .param("e", espacoA)
-            .query(UUID.class)
-            .single();
+    UUID reserva = criarReservaDeA();
 
     assertThat(enviar(HttpMethod.POST, "/api/painel/reservas/" + reserva + "/aprovar", ""))
         .hasStatus(HttpStatus.NOT_FOUND);
@@ -158,6 +197,29 @@ class IsolamentoDoPainelTests {
                 .uri("/api/publico/isola-a/ambientes/" + quadraA + "/agenda?data=2027-01-05")
                 .exchange())
         .hasStatus(HttpStatus.OK);
+  }
+
+  private UUID criarReservaDeA() {
+    return jdbc.sql(
+            """
+            INSERT INTO reserva
+              (espaco_id, data, nome, whatsapp, status, origem, valor, valor_calculado)
+            VALUES (:e, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 'PAINEL',
+              100, 100)
+            RETURNING id
+            """)
+        .param("e", espacoA)
+        .query(UUID.class)
+        .single();
+  }
+
+  /** Um lançamento válido se fosse feito pelo dono de A. */
+  private String lancamentoNaQuadraA() {
+    return """
+    {"data":"2027-01-05","nome":"Ana","whatsapp":"1","paga":true,
+     "itens":[{"ambienteId":"%s","horarioIds":["%s"]}]}
+    """
+        .formatted(quadraA, horarioA);
   }
 
   private MvcTestResult enviar(HttpMethod metodo, String uri, String json) {

@@ -191,8 +191,8 @@ class AcessoTests {
     return jdbcClient
         .sql(
             """
-            INSERT INTO reserva (espaco_id, data, nome, whatsapp, status, valor)
-            SELECT id, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 100
+            INSERT INTO reserva (espaco_id, data, nome, whatsapp, status, valor, valor_calculado)
+            SELECT id, DATE '2027-01-05', 'Ana', '95999990000', 'AGUARDANDO_PAGAMENTO', 100, 100
             FROM espaco WHERE slug = :slug
             RETURNING id
             """)
