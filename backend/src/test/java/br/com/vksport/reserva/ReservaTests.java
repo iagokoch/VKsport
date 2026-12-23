@@ -717,6 +717,70 @@ class ReservaTests {
     }
   }
 
+  /** A EXCLUDE também recusa por deadlock, quando cada transação espera a ocupação da outra. */
+  @Test
+  void deadlockNasOcupacoesDa409NoBalcaoENoLinkPublico() throws Exception {
+    Arena painel = criarArenaDoPainel();
+    UUID primeira = criarQuadra(painel);
+    UUID segunda = criarQuadra(painel);
+    UUID horarioDaPrimeira =
+        criarHorario(painel, primeira, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaSegunda =
+        criarHorario(painel, segunda, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String itens = item(primeira, horarioDaPrimeira) + "," + item(segunda, horarioDaSegunda);
+    UUID itemDeOutraData =
+        idsDosItens(reservar(painel, TERCA.plusWeeks(1), item(primeira, horarioDaPrimeira))).get(0);
+    List<Callable<MvcTestResult>> pedidos =
+        List.of(() -> lancar(TERCA, itens, true), () -> reservar(painel, TERCA, itens));
+
+    for (Callable<MvcTestResult> pedido : pedidos) {
+      assertThat(pedirDuranteDeadlock(pedido, primeira, segunda, itemDeOutraData))
+          .hasStatus(HttpStatus.CONFLICT);
+    }
+  }
+
+  /**
+   * Outra transação ocupa a segunda quadra, espera o pedido travar nela e então ocupa a primeira,
+   * que o pedido já gravou. O {@code deadlock_timeout} longo faz o banco abortar sempre o pedido.
+   */
+  private MvcTestResult pedirDuranteDeadlock(
+      Callable<MvcTestResult> pedido, UUID primeira, UUID segunda, UUID itemId) throws Exception {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      return transacao
+          .execute(concorrente -> {
+            concorrente.setRollbackOnly();
+            jdbcClient.sql("SET LOCAL deadlock_timeout = '1min'").update();
+            ocuparNaTerca(segunda, itemId);
+            Future<MvcTestResult> pendente = executor.submit(pedido);
+            await().until(() -> contar("pg_locks WHERE NOT granted") > 0);
+            ocuparNaTerca(primeira, itemId);
+            return pendente;
+          })
+          .get();
+    } finally {
+      executor.shutdown();
+    }
+  }
+
+  /** Outros testes mudam o fuso do Espaço do painel, então o intervalo vem do fuso gravado. */
+  private void ocuparNaTerca(UUID ambienteId, UUID itemId) {
+    jdbcClient
+        .sql(
+            """
+            INSERT INTO ocupacao (espaco_id, ambiente_id, reserva_ambiente_id, inicio, fim)
+            SELECT id, :ambiente, :item,
+                (:data::date + time '19:00') AT TIME ZONE fuso,
+                (:data::date + time '20:00') AT TIME ZONE fuso
+            FROM espaco WHERE id = :espaco
+            """)
+        .param("espaco", espacoDoPainel)
+        .param("ambiente", ambienteId)
+        .param("item", itemId)
+        .param("data", TERCA.toString())
+        .update();
+  }
+
   private UUID reservaDoPainelAguardandoPagamento(Arena painel) {
     UUID quadra = criarQuadra(painel);
     UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
