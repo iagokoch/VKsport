@@ -59,6 +59,7 @@ class AgendaService {
     var ocupadas = ocupacoesDoDia(espaco, data);
     return new AgendaDoPainel(
         data,
+        espaco.slug(),
         ambientes.stream()
             .map(a ->
                 new AgendaDoPainel.Ambiente(
@@ -70,7 +71,12 @@ class AgendaService {
                         .map(h -> {
                           var publico = horarioPublico(espaco, data, a, h, ambientes, ocupadas);
                           return new AgendaDoPainel.Horario(
-                              h.id(), h.inicio(), h.fim(), publico.ocupado());
+                              h.id(),
+                              h.inicio(),
+                              h.fim(),
+                              publico.ocupado(),
+                              publico.preco(),
+                              publico.quadrasDisponiveis());
                         })
                         .toList(),
                     ocupadas.stream()
