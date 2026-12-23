@@ -335,11 +335,17 @@ class ReservaTests {
     UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
     UUID quadra = criarQuadra(arena);
     UUID horarioDaQuadra = criarHorario(arena, quadra, TODOS_OS_DIAS, "15:00", "16:00", "100.00");
+    nomear(quadra, "Quadra do Salão");
     assertThat(reservar(arena, TERCA, item(quadra, horarioDaQuadra))).hasStatus(HttpStatus.CREATED);
 
     MvcTestResult resposta = reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao));
 
     assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.detail")
+        .asString()
+        .contains("Quadra do Salão, das 14:00 às 22:00");
     assertThat(contar("ocupacao WHERE ambiente_id = '" + salao + "'")).isZero();
   }
 
@@ -638,6 +644,27 @@ class ReservaTests {
   }
 
   @Test
+  void conflitoDizOAmbienteEOHorarioOcupadoSemDadosDeQuemReservou() throws Exception {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    nomear(quadra, "Quadra Central");
+    UUID dezenove = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "19:30", "50.00");
+    UUID dezenoveETrinta = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:30", "20:00", "50.00");
+    assertThat(reservar(painel, TERCA, item(quadra, dezenoveETrinta)))
+        .hasStatus(HttpStatus.CREATED);
+    String osDois = item(quadra, dezenove, dezenoveETrinta);
+
+    for (MvcTestResult resposta :
+        List.of(lancar(TERCA, osDois, true), reservar(painel, TERCA, osDois))) {
+      assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+      assertThat(resposta.getResponse().getContentAsString(StandardCharsets.UTF_8))
+          .contains("Quadra Central, das 19:30 às 20:00")
+          .doesNotContain("Ana", "99999");
+    }
+    assertThat(ocupacoesAtivas(quadra)).isEqualTo(1);
+  }
+
+  @Test
   void linkPublicoIgnoraPagaNoCorpo() {
     Arena arena = criarArena("America/Sao_Paulo");
     UUID quadra = criarQuadra(arena);
@@ -739,14 +766,21 @@ class ReservaTests {
     UUID horarioDaSegunda =
         criarHorario(painel, segunda, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
     String itens = item(primeira, horarioDaPrimeira) + "," + item(segunda, horarioDaSegunda);
+    nomear(segunda, "Quadra Disputada");
     UUID itemDeOutraData =
         idsDosItens(reservar(painel, TERCA.plusWeeks(1), item(primeira, horarioDaPrimeira))).get(0);
     List<Callable<MvcTestResult>> pedidos =
         List.of(() -> lancar(TERCA, itens, true), () -> reservar(painel, TERCA, itens));
 
     for (Callable<MvcTestResult> pedido : pedidos) {
-      assertThat(pedirDuranteDeadlock(pedido, primeira, segunda, itemDeOutraData))
-          .hasStatus(HttpStatus.CONFLICT);
+      MvcTestResult resposta = pedirDuranteDeadlock(pedido, primeira, segunda, itemDeOutraData);
+
+      assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
+      assertThat(resposta)
+          .bodyJson()
+          .extractingPath("$.detail")
+          .asString()
+          .contains("Quadra Disputada, das 19:00 às 20:00");
     }
   }
 
@@ -959,6 +993,14 @@ class ReservaTests {
         .param("modalidade", modalidade)
         .query(UUID.class)
         .single();
+  }
+
+  private void nomear(UUID ambienteId, String nome) {
+    jdbcClient
+        .sql("UPDATE ambiente SET nome = :nome WHERE id = :id")
+        .param("nome", nome)
+        .param("id", ambienteId)
+        .update();
   }
 
   private void criarRequisito(UUID ambienteId, UUID requerAmbienteId, String requerTipo) {

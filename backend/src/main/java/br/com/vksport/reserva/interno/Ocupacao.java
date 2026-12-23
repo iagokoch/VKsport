@@ -30,4 +30,8 @@ class Ocupacao {
     this.inicio = inicio;
     this.fim = fim;
   }
+
+  void estenderAte(Instant novoFim) {
+    this.fim = novoFim;
+  }
 }
