@@ -5,9 +5,9 @@
 
 [![ci](https://github.com/iagokoch/VKsport/actions/workflows/ci.yml/badge.svg)](https://github.com/iagokoch/VKsport/actions/workflows/ci.yml)
 
-Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. O horário só fica reservado depois de pago, e o dinheiro cai direto na conta do dono da arena.
+Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. A meta é que o horário só fique reservado depois de pago, com o dinheiro caindo direto na conta do dono da arena.
 
-> **Em construção.** O projeto está no início do backend. Nada aqui está pronto para uso em produção.
+> **Em construção.** Há uma API de reservas; ainda não há telas nem pagamento. Não está pronto para uso em produção.
 
 ## O que o sistema resolve
 
@@ -18,6 +18,16 @@ Hoje, boa parte das arenas toma reservas por WhatsApp e ligação, com agenda em
 - **Reserva com vários ambientes**: a churrasqueira ou o salão são reservados junto com uma quadra, num só pagamento.
 - **Pacote de mensalista**, pago adiantado.
 - **Vários fusos**: cada arena usa o seu (`America/Boa_Vista`, `America/Sao_Paulo`...).
+
+## O que já funciona
+
+Tudo pela API:
+
+- **Link público:** dados do Espaço, agenda livre/ocupado, reserva com aceite do aviso de privacidade e link pessoal para o jogador acompanhá-la.
+- **Balcão:** agenda, lançar reserva, marcar como paga, ajustar o valor, cancelar (inteira ou em parte) e gerar um link pessoal novo.
+- **Cadastro:** Ambientes, Horários e requisitos pelo painel; carga inicial do Espaço por [arquivo JSON](deploy/espaco.exemplo.json).
+- **Acesso:** login do dono, painel isolado por Espaço e limite de pedidos por IP.
+- **Publicação:** configuração de um servidor com HTTPS, backup diário e aviso de queda, em [`deploy/`](deploy/README.md).
 
 ## Decisões de engenharia
 
@@ -30,7 +40,7 @@ Hoje, boa parte das arenas toma reservas por WhatsApp e ligação, com agenda em
 | **Esquema só por migração** (Flyway) | O Hibernate apenas valida o esquema, nunca o cria |
 | **Dinheiro em `numeric(10,2)` / `BigDecimal`** | Sem ponto flutuante; o valor da reserva é gravado na criação |
 | **Erros em Problem Details (RFC 9457)** | Formato padrão, com mensagens em português |
-| **Agenda pública sem dados pessoais** | Os endpoints públicos devolvem só livre ou ocupado |
+| **Agenda pública sem dados pessoais** | A agenda mostra só livre ou ocupado; nenhum endpoint público devolve nome ou WhatsApp |
 
 ## Stack
 
@@ -44,7 +54,8 @@ Hoje, boa parte das arenas toma reservas por WhatsApp e ligação, com agenda em
 ## Estrutura
 
 ```
-backend/    API em Spring Boot, em módulos: espaco, reserva, agenda, compartilhado
+backend/    API em Spring Boot, em módulos: acesso, espaco, reserva, agenda, compartilhado
+deploy/     publicação em um servidor (Docker Compose e Caddy)
 brand/      identidade visual (logos, ícones, tokens de cor e tipografia)
 compose.yaml  Postgres 18 para desenvolvimento
 ```
@@ -64,12 +75,20 @@ sh ./mvnw verify            # formatação, fronteiras e testes
 
 Para formatar o código: `sh ./mvnw spotless:apply`.
 
+Para subir a aplicação com um Espaço de demonstração (`arena-demo`), na porta 8080:
+
+```sh
+sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo
+```
+
+Para entrar no painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente.
+
 ## Roteiro
 
 1. Estrutura do projeto, banco e testes automáticos — **pronto**
-2. Módulo `espaco`: ambientes, modalidades, horários, preços, fuso
-3. Reserva com vários ambientes e a restrição contra reserva dupla
-4. Agenda pública e do balcão
+2. Módulo `espaco`: ambientes, modalidades, horários, preços, fuso — **pronto**
+3. Reserva com vários ambientes e a restrição contra reserva dupla — **pronto**
+4. Agenda pública e do balcão — **pronto** na API
 5. Frontend (React + TypeScript)
 6. Pagamento por Pix e pacote de mensalista
 

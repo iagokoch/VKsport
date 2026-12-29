@@ -6,24 +6,31 @@ Este arquivo vale para qualquer agente e fornecedor (Claude Code, Codex). O pape
 
 ## Qual doc ler
 
-- `docs/walking-skeleton-backend-design.md`: antes de escrever qualquer código. É a fatia atual: módulos, tabelas, API e os 13 testes de aceite.
+- `docs/walking-skeleton-backend-design.md`: ao mexer na base do backend. Desenho da primeira fatia, já na `main`: módulos, tabelas, API e os 13 testes de aceite.
 - `docs/sistema-quadras-spec-mvp.md`: ao implementar uma regra. Leia só as US, RN e RNF que a fatia cita; o arquivo inteiro é longo. Fonte de verdade das regras, estados e permissões.
 - `docs/escopo-v1-v2-sistema-quadras.md`: ao decidir se algo entra agora. A seção 3 traz a ordem das fatias; a seção 4, o que fica fora.
 - `docs/sistema-quadras-decisoes-mvp.md`: ao achar dois docs em conflito, ou ao precisar do porquê de uma regra. Em conflito, vale a revisão de 19/11 (R1–R11) sobre as decisões de 11/11 (Q1–Q20).
 
 ## Stack e estrutura
 
-- Monorepo `VKsport` (repositório público no GitHub) com `backend/` e `frontend/`. Backend primeiro; o front (React + TypeScript) consome a API depois. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
+- Monorepo `VKsport` (repositório público no GitHub) com `backend/`, `deploy/` (publicação em servidor, ver `deploy/README.md`) e `brand/`. O `frontend/` (React + TypeScript) ainda não existe e vai consumir a API. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
 - Backend: Spring Boot 4.2, Java 21, Maven, monólito modular (módulos `acesso`, `espaco`, `reserva`, `agenda`, `compartilhado`), pacote base `br.com.vksport`. JPA/Hibernate só valida o esquema; quem cria o esquema são as migrações Flyway.
 - Banco: PostgreSQL 18 com `btree_gist`, migrações Flyway, ids `uuid` com `uuidv7()`. Testes contra Postgres real (Testcontainers).
 - Cada módulo expõe uma interface pública pequena e guarda o resto em pacotes internos.
+
+## API e acesso
+
+- Sem login, em `/api/publico/`: dados do Espaço, agenda livre/ocupado, criação de reserva (exige o aceite do aviso de privacidade) e consulta pelo link pessoal (`/api/publico/minha-reserva`, token em `Authorization: Bearer`).
+- Login do dono: `POST /api/login` (formulário `username` e `password`), com sessão por cookie e CSRF (cookie `XSRF-TOKEN`, header `X-XSRF-TOKEN`). Saída: `POST /api/logout`.
+- Painel, em `/api/painel/`: exige a sessão e só enxerga o Espaço da conta.
+- Login, reserva pública e consulta pelo link têm limite por IP (429).
 
 ## Regras que valem em toda fatia
 
 - A reserva dupla é impossível no banco: restrição `EXCLUDE` na tabela de ocupação (RN-06, RNF-04). O código traduz a violação em 409.
 - Instantes em UTC (`timestamptz`); datas e horas interpretadas no fuso de cada Espaço (`America/Sao_Paulo`, `America/Boa_Vista`...), nunca fixo no código (RNF-05 revisada); `Clock` injetável.
 - Dinheiro em `numeric(10,2)` no banco e `BigDecimal` no Java. O valor da reserva é gravado na criação (RN-05).
-- Endpoints públicos devolvem só livre/ocupado, sem nome nem WhatsApp de jogador (RN-31).
+- Endpoints públicos nunca devolvem nome nem WhatsApp de jogador; a agenda mostra só livre/ocupado (RN-31).
 - Erros em Problem Details (RFC 9457), mensagens em português.
 
 ## Comandos
@@ -33,12 +40,12 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 - Backend, dentro de `backend/`: `sh ./mvnw verify` confere a formatação (Spotless), as fronteiras entre módulos (Spring Modulith) e roda todos os testes contra um Postgres 18 real.
 - Formatar o código: `sh ./mvnw spotless:apply`.
 - Postgres local: copie `.env.example` para `.env`, troque a senha e rode `docker compose up -d`. O banco sobe na porta 5433.
-- Aplicação para teste, dentro de `backend/`: `sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo`. Para testar o painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente, com valores descartáveis que não são gravados em arquivo. Ao terminar, encerre também o processo Java que continuar escutando na 8080 (acontece no Windows).
+- Aplicação para teste, dentro de `backend/`: `sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo`. Para testar o painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente, com valores descartáveis que não são gravados em arquivo. Ao terminar, encerre também o processo Java que essa subida deixar na 8080 (acontece no Windows).
 - Front: ainda não existe. Proposta quando existir: `npm run lint && npm test`.
 
 ## Escopo
 
-- Entra só o que a fatia atual lista. Hoje: walking skeleton. Pagamento, Plano e Pacote, login, vitrine e front ficam para as fatias seguintes, na ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
+- Entra só o que a issue lista. O walking skeleton e o login do dono já estão na `main`. Pagamento, Plano e Pacote, vitrine e front ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
 - A reserva com vários Ambientes (churrasqueira com a quadra, salão com uma quadra) substitui o Ambiente composto da RN-33 nesses casos.
 - Itens marcados **(condicional)** na spec (grupo do mensalista, tardio, isenção, fila e oferta, reembolso automático) entram no V1, por último; se não couberem no prazo de março, passam para abril.
 - Onde a spec diz **premissa** ou a seção 8 traz pergunta em aberto, siga a premissa, registre no PR e deixe o Iago conferir.
@@ -53,6 +60,14 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 - Depois de implementar e validar, abrir um draft PR. Código, QA e segurança são revisados por agentes com worktrees próprias no mesmo SHA, sem editar a implementação nem o trabalho de outro revisor.
 - O implementador avalia os achados, faz as correções necessárias e repete as verificações. Só depois o mesmo PR passa de draft para pronto.
 - Um Reviewer independente revisa o resultado final e o CI do SHA exato. Somente ele faz o merge autorizado, seguindo `agents/reviewer.md`.
+
+### Squad (plugin do Claude Code)
+
+- `/squad:issue N` leva uma issue até o PR com analista, dev, QA e reviewer; a configuração está em `.squad/config.json`.
+- O portão do squad exige só os vereditos de `qa` e `reviewer` no SHA (o `qa` é dispensado quando o PR só toca o que está em `semQa`). A revisão de segurança do fluxo acima não é cobrada por ele: quem conduz precisa pedi-la e conferir.
+- O portão tira o PR do rascunho e não faz merge. Os vereditos do squad não substituem a revisão final e o merge de `agents/reviewer.md`.
+
+### Papéis
 
 Há dois papéis, independentes do fornecedor de IA. Quem assume um papel lê este arquivo, o arquivo do papel e o protocolo, nesta ordem.
 
