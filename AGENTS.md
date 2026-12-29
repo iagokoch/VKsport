@@ -45,7 +45,7 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 
 ## Escopo
 
-- Entra só o que a issue lista. O walking skeleton e o login do dono já estão na `main`. Pagamento, Plano e Pacote, vitrine e front ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
+- Entra só o que a issue autorizada lista. O walking skeleton e o login do dono já estão na `main`. Pagamento, Plano e Pacote, vitrine e front ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
 - A reserva com vários Ambientes (churrasqueira com a quadra, salão com uma quadra) substitui o Ambiente composto da RN-33 nesses casos.
 - Itens marcados **(condicional)** na spec (grupo do mensalista, tardio, isenção, fila e oferta, reembolso automático) entram no V1, por último; se não couberem no prazo de março, passam para abril.
 - Onde a spec diz **premissa** ou a seção 8 traz pergunta em aberto, siga a premissa, registre no PR e deixe o Iago conferir.
@@ -64,7 +64,7 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 ### Squad (plugin do Claude Code)
 
 - `/squad:issue N` leva uma issue até o PR com analista, dev, QA e reviewer; a configuração está em `.squad/config.json`.
-- O portão do squad exige só os vereditos de `qa` e `reviewer` no SHA (o `qa` é dispensado quando o PR só toca o que está em `semQa`). A revisão de segurança do fluxo acima não é cobrada por ele: quem conduz precisa pedi-la e conferir.
+- O portão do squad exige os vereditos de `qa` e `reviewer` no SHA e os checks verdes (o `qa` é dispensado quando o PR só toca o que está em `semQa`). Ele não cobra a revisão de segurança do fluxo acima: quem conduz precisa pedi-la e conferir.
 - O portão tira o PR do rascunho e não faz merge. Os vereditos do squad não substituem a revisão final e o merge de `agents/reviewer.md`.
 
 ### Papéis
