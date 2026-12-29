@@ -7,4 +7,8 @@
 		reverse_proxy backend:8080
 	}
 	respond 404
+	handle_errors 413 {
+		header Content-Type application/problem+json
+		respond `{"type":"about:blank","title":"Pedido grande demais","status":413,"detail":"O corpo do pedido passa de 1 MB."}` 413
+	}
 }
