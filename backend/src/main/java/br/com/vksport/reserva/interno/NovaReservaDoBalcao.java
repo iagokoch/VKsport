@@ -17,7 +17,8 @@ record NovaReservaDoBalcao(
     @NotNull Boolean paga) {
 
   NovaReserva pedido() {
-    return new NovaReserva(data, nome, whatsapp, itens);
+    // O aceite é do jogador; no balcão não há o que registrar.
+    return new NovaReserva(data, nome, whatsapp, itens, null);
   }
 
   StatusDaReserva status() {

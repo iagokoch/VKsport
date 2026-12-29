@@ -8,11 +8,17 @@ import br.com.vksport.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.temporal.TemporalAdjusters;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -22,14 +28,20 @@ import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +49,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({TestcontainersConfiguration.class, PainelAutenticado.class})
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class ReservaTests {
 
   private static final String TODOS_OS_DIAS = "{1,2,3,4,5,6,7}";
@@ -51,6 +64,13 @@ class ReservaTests {
 
   @Value("${vksport.painel.espaco-id}")
   private UUID espacoDoPainel;
+
+  /** Atrasado em uma hora, para não se confundir com o relógio do sistema nem com o do banco. */
+  @TestBean private Clock relogio;
+
+  static Clock relogio() {
+    return Clock.offset(Clock.systemUTC(), Duration.ofHours(-1));
+  }
 
   @Test
   void reservaNasceAguardandoPagamentoEJaOcupaOIntervalo() {
@@ -674,7 +694,7 @@ class ReservaTests {
     MvcTestResult resposta =
         post(
             arena,
-            "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"1\", \"itens\": [%s], \"paga\": true}"
+            "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"1\", \"itens\": [%s], \"paga\": true, \"aceitouAvisoDePrivacidade\": true}"
                 .formatted(TERCA, item(quadra, horario)));
 
     assertThat(resposta).hasStatus(HttpStatus.CREATED);
@@ -802,6 +822,234 @@ class ReservaTests {
     }
   }
 
+  @Test
+  void linkPublicoSemOAceiteDoAvisoEhRecusadoESemGravar() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String semAceite =
+        "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"1\", \"itens\": [%s]}"
+            .formatted(TERCA, item(quadra, horario));
+    String recusado = semAceite.replaceFirst("\\{", "{\"aceitouAvisoDePrivacidade\": false, ");
+
+    for (String corpo : List.of(semAceite, recusado)) {
+      MvcTestResult resposta = post(arena, corpo);
+      assertThat(resposta).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+      assertThat(resposta).hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+    assertThat(contar("reserva WHERE espaco_id = '" + arena.id() + "'")).isZero();
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + quadra + "'")).isZero();
+  }
+
+  @Test
+  void oAceiteGravaOMomentoDoRelogioEOBalcaoNaoPedeAceite() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    Instant antes = relogio.instant();
+    UUID peloLink = idDaReserva(reservar(painel, TERCA, item(quadra, horario)));
+    Instant depois = relogio.instant();
+    UUID peloBalcao = idDaReserva(lancar(TERCA.plusWeeks(1), item(quadra, horario), true));
+
+    Instant aceite =
+        jdbcClient
+            .sql("SELECT aviso_aceito_em FROM reserva WHERE id = :id")
+            .param("id", peloLink)
+            .query(OffsetDateTime.class)
+            .single()
+            .toInstant();
+    assertThat(aceite).isBetween(antes.minusMillis(1), depois.plusMillis(1));
+    assertThat(contar("reserva WHERE id = '%s' AND aviso_aceito_em IS NULL".formatted(peloBalcao)))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void cadaCriacaoDevolveUmTokenDe32BytesPeloLinkEPeloBalcao() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+
+    String peloLink = tokenDe(reservar(painel, TERCA, item(quadra, horario)));
+    String peloBalcao = tokenDe(lancar(TERCA.plusWeeks(1), item(quadra, horario), true));
+
+    assertThat(List.of(peloLink, peloBalcao))
+        .doesNotHaveDuplicates()
+        .allMatch(token -> token.matches("[A-Za-z0-9_-]{43}"));
+  }
+
+  @Test
+  void peloTokenAPessoaAcompanhaAReservaSemNomeNemWhatsapp() throws Exception {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    nomear(quadra, "Quadra Um");
+    UUID churrasqueira = criarAmbiente(painel, "CHURRASQUEIRA", null);
+    nomear(churrasqueira, "Churrasqueira Um");
+    criarRequisito(churrasqueira, quadra, null);
+    UUID horarioDaQuadra = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID horarioDaChurrasqueira =
+        criarHorario(painel, churrasqueira, TODOS_OS_DIAS, "12:00", "23:00", "250.00");
+    MvcTestResult criada =
+        reservar(
+            painel,
+            TERCA,
+            item(quadra, horarioDaQuadra) + "," + item(churrasqueira, horarioDaChurrasqueira));
+    String token = tokenDe(criada);
+    UUID reserva = idDaReserva(criada);
+
+    MvcTestResult consulta = consultar(token);
+
+    assertThat(consulta).hasStatus(HttpStatus.OK);
+    assertThat(consulta).bodyJson().extractingPath("$.data").isEqualTo(TERCA.toString());
+    assertThat(consulta).bodyJson().extractingPath("$.fuso").isEqualTo(fusoDoPainel());
+    assertThat(consulta).bodyJson().extractingPath("$.status").isEqualTo("AGUARDANDO_PAGAMENTO");
+    assertThat(consulta).bodyJson().extractingPath("$.valor").isEqualTo(350.0);
+    // Em ordem de início, não de pedido.
+    assertThat(consulta)
+        .bodyJson()
+        .extractingPath("$.itens[*].ambiente")
+        .isEqualTo(List.of("Churrasqueira Um", "Quadra Um"));
+    for (String campo : List.of("inicio", "fim")) {
+      assertThat(consulta)
+          .bodyJson()
+          .extractingPath("$.itens[0]." + campo)
+          .isEqualTo(lido(criada, "$.itens[1]." + campo));
+    }
+    assertThat(consulta)
+        .bodyJson()
+        .extractingPath("$.itens[*].cancelado")
+        .isEqualTo(List.of(false, false));
+    assertThat(consulta.getResponse().getContentAsString(StandardCharsets.UTF_8))
+        .doesNotContain("Ana", "99999");
+
+    aprovar(reserva);
+    assertThat(consultar(token)).bodyJson().extractingPath("$.status").isEqualTo("PAGA");
+    cancelar(reserva, itensDoCancelamento(idsDosItens(criada).get(1)));
+    assertThat(consultar(token))
+        .bodyJson()
+        .extractingPath("$.itens[*].cancelado")
+        .isEqualTo(List.of(true, false));
+    cancelar(reserva, null);
+    assertThat(consultar(token)).bodyJson().extractingPath("$.status").isEqualTo("CANCELADA");
+  }
+
+  @Test
+  void salaoApareceComoUmItemSoNaConsulta() {
+    Arena arena = criarArena("America/Boa_Vista");
+    UUID salao = criarAmbiente(arena, "SALAO", null);
+    UUID horarioDoSalao = criarHorarioDoSalao(arena, salao, "14:00", "22:00");
+    UUID quadra = criarQuadra(arena);
+
+    String token = tokenDe(reservar(arena, TERCA, itemDoSalao(salao, quadra, horarioDoSalao)));
+
+    assertThat(consultar(token)).bodyJson().extractingPath("$.itens.length()").isEqualTo(1);
+    assertThat(consultar(token))
+        .bodyJson()
+        .extractingPath("$.itens[0].inicio")
+        .isEqualTo(TERCA + "T18:00:00Z");
+  }
+
+  @Test
+  void semTokenValidoARespostaEhSempreOMesmo404() throws Exception {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String token = tokenDe(reservar(arena, TERCA, item(quadra, horario)));
+    Set<String> corpos = new HashSet<>();
+
+    for (String autorizacao :
+        Arrays.asList(null, "Basic abc", "Bearer", "Bearer ", "Bearer desconhecido", token)) {
+      MvcTestResult resposta = consultarCom(autorizacao);
+      assertThat(resposta).hasStatus(HttpStatus.NOT_FOUND);
+      corpos.add(resposta.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    assertThat(corpos).hasSize(1);
+  }
+
+  @Test
+  void painelGeraUmLinkNovoEOAntigoParaDeFuncionar() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    MvcTestResult criada = reservar(painel, TERCA, item(quadra, horario));
+    String antigo = tokenDe(criada);
+
+    MvcTestResult gerado = gerarLink(idDaReserva(criada));
+
+    assertThat(gerado).hasStatus(HttpStatus.OK);
+    assertThat(consultar(antigo)).hasStatus(HttpStatus.NOT_FOUND);
+    assertThat(consultar(tokenDe(gerado))).hasStatus(HttpStatus.OK);
+  }
+
+  @Test
+  void naoGeraLinkDeReservaDeOutroEspaco() {
+    Arena outra = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(outra);
+    UUID horario = criarHorario(outra, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    MvcTestResult criada = reservar(outra, TERCA, item(quadra, horario));
+
+    assertThat(gerarLink(idDaReserva(criada))).hasStatus(HttpStatus.NOT_FOUND);
+    assertThat(consultar(tokenDe(criada))).hasStatus(HttpStatus.OK);
+  }
+
+  /** Em TRACE o Spring MVC escreve os argumentos e o corpo da resposta: o pior caso. */
+  @Test
+  void oTokenNaoSaiNoLog(CapturedOutput saida) {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    LoggingSystem logs = LoggingSystem.get(getClass().getClassLoader());
+    logs.setLogLevel("org.springframework.web", LogLevel.TRACE);
+    try {
+      MvcTestResult criada = reservar(painel, TERCA, item(quadra, horario));
+      String antigo = tokenDe(criada);
+      consultar(antigo);
+      consultar(antigo + "x");
+      String novo = tokenDe(gerarLink(idDaReserva(criada)));
+      consultar(antigo);
+      consultar(novo);
+
+      assertThat(saida).contains("Writing [").doesNotContain(antigo, novo);
+    } finally {
+      logs.setLogLevel("org.springframework.web", null);
+    }
+  }
+
+  private MvcTestResult consultar(String token) {
+    return consultarCom("Bearer " + token);
+  }
+
+  private MvcTestResult consultarCom(String autorizacao) {
+    var requisicao = mvc.get().uri("/api/publico/minha-reserva");
+    if (autorizacao != null) {
+      requisicao = requisicao.header("Authorization", autorizacao);
+    }
+    return requisicao.exchange();
+  }
+
+  private MvcTestResult gerarLink(UUID reservaId) {
+    return mvc.post().uri("/api/painel/reservas/" + reservaId + "/link").exchange();
+  }
+
+  private static String tokenDe(MvcTestResult resposta) {
+    return lido(resposta, "$.token");
+  }
+
+  private static <T> T lido(MvcTestResult resposta, String caminho) {
+    return JsonPath.read(
+        new String(resposta.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8),
+        caminho);
+  }
+
+  private String fusoDoPainel() {
+    return jdbcClient
+        .sql("SELECT fuso FROM espaco WHERE id = :id")
+        .param("id", espacoDoPainel)
+        .query(String.class)
+        .single();
+  }
+
   /** Outros testes mudam o fuso do Espaço do painel, então o intervalo vem do fuso gravado. */
   private void ocuparNaTerca(UUID ambienteId, UUID itemId, String inicio, String fim) {
     jdbcClient
@@ -906,7 +1154,7 @@ class ReservaTests {
     String itens = itensJson.startsWith("[") ? itensJson : "[" + itensJson + "]";
     return post(
         arena,
-        "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"+55 95 99999-0000\", \"itens\": %s}"
+        "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"+55 95 99999-0000\", \"itens\": %s, \"aceitouAvisoDePrivacidade\": true}"
             .formatted(data, itens));
   }
 

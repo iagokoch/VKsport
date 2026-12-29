@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 /** Resposta do pedido de reserva. Os instantes saem em UTC. */
-record ReservaCriada(UUID id, BigDecimal valor, StatusDaReserva status, List<ItemCriado> itens) {
+record ReservaCriada(
+    UUID id, BigDecimal valor, StatusDaReserva status, List<ItemCriado> itens, TokenDoLink token) {
 
   record ItemCriado(
       UUID id,

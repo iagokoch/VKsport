@@ -36,7 +36,9 @@ class LimiteDePedidos extends OncePerRequestFilter {
         Map.of(
             caminhos.matcher(HttpMethod.POST, "/api/login"), configurados.login(),
             caminhos.matcher(HttpMethod.POST, "/api/publico/{slug}/reservas"),
-                configurados.reserva());
+                configurados.reserva(),
+            // Sem método, para o HEAD, que chega ao mesmo endpoint, não escapar da contagem.
+            caminhos.matcher("/api/publico/minha-reserva"), configurados.reserva());
     this.configurados = configurados;
     this.relogio = relogio;
     this.erros = erros;
