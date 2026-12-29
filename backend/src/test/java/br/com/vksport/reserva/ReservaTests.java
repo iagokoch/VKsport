@@ -9,6 +9,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
@@ -755,74 +756,69 @@ class ReservaTests {
     }
   }
 
-  /** A EXCLUDE também recusa por deadlock, quando cada transação espera a ocupação da outra. */
+  /**
+   * B para no Horário das 20:00, que outra transação segura e depois solta; A chega nesse
+   * intervalo. Sem enfileirar as criações, A e B esperam um pelo outro, o banco aborta B e a recusa
+   * cita um Horário que fica livre. A pausa passa do {@code deadlock_timeout} (1 s) para o abortado
+   * ser B.
+   */
   @Test
-  void deadlockNasOcupacoesDa409NoBalcaoENoLinkPublico() throws Exception {
+  void pedidosSimultaneosSoRecusamCitandoUmHorarioOcupado() throws Exception {
     Arena painel = criarArenaDoPainel();
-    UUID primeira = criarQuadra(painel);
-    UUID segunda = criarQuadra(painel);
-    UUID horarioDaPrimeira =
-        criarHorario(painel, primeira, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
-    UUID horarioDaSegunda =
-        criarHorario(painel, segunda, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
-    String itens = item(primeira, horarioDaPrimeira) + "," + item(segunda, horarioDaSegunda);
-    nomear(segunda, "Quadra Disputada");
+    UUID quadra = criarQuadra(painel);
+    nomear(quadra, "Quadra Disputada");
+    UUID dezenove = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "19:30", "50.00");
+    UUID dezenoveETrinta = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:30", "20:00", "50.00");
+    UUID vinte = criarHorario(painel, quadra, TODOS_OS_DIAS, "20:00", "20:30", "50.00");
     UUID itemDeOutraData =
-        idsDosItens(reservar(painel, TERCA.plusWeeks(1), item(primeira, horarioDaPrimeira))).get(0);
-    List<Callable<MvcTestResult>> pedidos =
-        List.of(() -> lancar(TERCA, itens, true), () -> reservar(painel, TERCA, itens));
+        idsDosItens(reservar(painel, TERCA.plusWeeks(1), item(quadra, vinte))).get(0);
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<MvcTestResult>> pedidos =
+          transacao.execute(concorrente -> {
+            concorrente.setRollbackOnly();
+            ocuparNaTerca(quadra, itemDeOutraData, "20:00", "20:30");
+            Future<MvcTestResult> pedidoB =
+                executor.submit(
+                    () -> reservar(painel, TERCA, item(quadra, dezenoveETrinta, vinte)));
+            await().until(() -> contar("pg_locks WHERE NOT granted") == 1);
+            Future<MvcTestResult> pedidoA =
+                executor.submit(() -> lancar(TERCA, item(quadra, dezenove, dezenoveETrinta), true));
+            await().until(() -> contar("pg_locks WHERE NOT granted") == 2);
+            await().pollDelay(Duration.ofMillis(1500)).until(() -> true);
+            return List.of(pedidoB, pedidoA);
+          });
 
-    for (Callable<MvcTestResult> pedido : pedidos) {
-      MvcTestResult resposta = pedirDuranteDeadlock(pedido, primeira, segunda, itemDeOutraData);
-
-      assertThat(resposta).hasStatus(HttpStatus.CONFLICT);
-      assertThat(resposta)
+      assertThat(pedidos.get(0).get()).hasStatus(HttpStatus.CREATED);
+      MvcTestResult recusa = pedidos.get(1).get();
+      assertThat(recusa).hasStatus(HttpStatus.CONFLICT);
+      assertThat(recusa)
           .bodyJson()
           .extractingPath("$.detail")
           .asString()
-          .contains("Quadra Disputada, das 19:00 às 20:00");
-    }
-  }
-
-  /**
-   * Outra transação ocupa a segunda quadra, espera o pedido travar nela e então ocupa a primeira,
-   * que o pedido já gravou. O {@code deadlock_timeout} longo faz o banco abortar sempre o pedido.
-   */
-  private MvcTestResult pedirDuranteDeadlock(
-      Callable<MvcTestResult> pedido, UUID primeira, UUID segunda, UUID itemId) throws Exception {
-    ExecutorService executor = Executors.newSingleThreadExecutor();
-    try {
-      return transacao
-          .execute(concorrente -> {
-            concorrente.setRollbackOnly();
-            jdbcClient.sql("SET LOCAL deadlock_timeout = '1min'").update();
-            ocuparNaTerca(segunda, itemId);
-            Future<MvcTestResult> pendente = executor.submit(pedido);
-            await().until(() -> contar("pg_locks WHERE NOT granted") > 0);
-            ocuparNaTerca(primeira, itemId);
-            return pendente;
-          })
-          .get();
+          .contains("Quadra Disputada, das 19:30 às 20:00");
     } finally {
       executor.shutdown();
     }
   }
 
   /** Outros testes mudam o fuso do Espaço do painel, então o intervalo vem do fuso gravado. */
-  private void ocuparNaTerca(UUID ambienteId, UUID itemId) {
+  private void ocuparNaTerca(UUID ambienteId, UUID itemId, String inicio, String fim) {
     jdbcClient
         .sql(
             """
             INSERT INTO ocupacao (espaco_id, ambiente_id, reserva_ambiente_id, inicio, fim)
             SELECT id, :ambiente, :item,
-                (:data::date + time '19:00') AT TIME ZONE fuso,
-                (:data::date + time '20:00') AT TIME ZONE fuso
+                (:data::date + :inicio::time) AT TIME ZONE fuso,
+                (:data::date + :fim::time) AT TIME ZONE fuso
             FROM espaco WHERE id = :espaco
             """)
         .param("espaco", espacoDoPainel)
         .param("ambiente", ambienteId)
         .param("item", itemId)
         .param("data", TERCA.toString())
+        .param("inicio", inicio)
+        .param("fim", fim)
         .update();
   }
 
