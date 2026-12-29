@@ -130,6 +130,22 @@ class LimiteDePedidosTests {
   }
 
   @Test
+  void consultaPeloTokenTemContadorProprioEContaTambemOHead() {
+    esgotarReservas(ORIGEM);
+    HttpRequest consulta = get(ORIGEM, "/api/publico/minha-reserva");
+
+    assertThat(enviar(consulta).statusCode()).isEqualTo(404);
+    assertThat(enviar(consulta).statusCode()).isEqualTo(404);
+    assertThat(enviar(consulta).statusCode()).isEqualTo(429);
+    HttpRequest head =
+        pedido(ORIGEM, "/api/publico/minha-reserva")
+            .method("HEAD", BodyPublishers.noBody())
+            .build();
+    assertThat(enviar(head).statusCode()).isEqualTo(429);
+    assertThat(reservaInvalida(OUTRA_ORIGEM).statusCode()).isEqualTo(400);
+  }
+
+  @Test
   void clienteNaoZeraAContagemForjandoCabecalhos() {
     esgotarReservas(ORIGEM);
 
@@ -155,7 +171,7 @@ class LimiteDePedidosTests {
   private HttpResponse<String> reservar(String origem, String data) {
     String corpo =
         """
-        {"data": "%s", "nome": "Ana", "whatsapp": "95999990000",
+        {"data": "%s", "nome": "Ana", "whatsapp": "95999990000", "aceitouAvisoDePrivacidade": true,
          "itens": [{"ambienteId": "%s", "horarioIds": ["%s"]}]}
         """
             .formatted(data, ambiente, horario);

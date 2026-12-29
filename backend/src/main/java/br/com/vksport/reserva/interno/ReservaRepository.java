@@ -14,4 +14,6 @@ interface ReservaRepository extends JpaRepository<Reserva, UUID> {
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<Reserva> findByIdAndEspacoId(UUID id, UUID espacoId);
+
+  Optional<Reserva> findByTokenDoLink(String tokenDoLink);
 }

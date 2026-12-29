@@ -31,6 +31,18 @@ class Ocupacao {
     this.fim = fim;
   }
 
+  UUID getReservaAmbienteId() {
+    return reservaAmbienteId;
+  }
+
+  Instant getInicio() {
+    return inicio;
+  }
+
+  Instant getFim() {
+    return fim;
+  }
+
   void estenderAte(Instant novoFim) {
     this.fim = novoFim;
   }

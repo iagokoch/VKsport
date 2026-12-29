@@ -9,6 +9,7 @@ import br.com.vksport.espaco.RequisitoConsultado;
 import br.com.vksport.espaco.TipoDeAmbiente;
 import br.com.vksport.reserva.interno.NovaReserva.ItemDaReserva;
 import br.com.vksport.reserva.interno.ReservaCriada.ItemCriado;
+import br.com.vksport.reserva.interno.ReservaDoJogador.ItemDoJogador;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,9 +18,11 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -52,11 +55,16 @@ class ReservaService {
   /** O pedido do link público sempre nasce aguardando pagamento. */
   @Transactional
   ReservaCriada criar(String slug, NovaReserva nova) {
+    EspacoConsultado espaco = exigirEspaco(catalogo.buscarEspaco(slug));
+    if (!Boolean.TRUE.equals(nova.aceitouAvisoDePrivacidade())) {
+      throw ErroDeNegocio.regraViolada("Para reservar, é preciso aceitar o aviso de privacidade.");
+    }
     return registrar(
-        exigirEspaco(catalogo.buscarEspaco(slug)),
+        espaco,
         nova,
         StatusDaReserva.AGUARDANDO_PAGAMENTO,
-        OrigemDaReserva.LINK_PUBLICO);
+        OrigemDaReserva.LINK_PUBLICO,
+        relogio.instant());
   }
 
   /** O balcão segue as mesmas regras do link público, no Espaço da conta. */
@@ -66,7 +74,8 @@ class ReservaService {
         exigirEspaco(catalogo.buscarEspaco(espacoId)),
         lancamento.pedido(),
         lancamento.status(),
-        OrigemDaReserva.PAINEL);
+        OrigemDaReserva.PAINEL,
+        null);
   }
 
   private EspacoConsultado exigirEspaco(Optional<EspacoConsultado> espaco) {
@@ -75,7 +84,11 @@ class ReservaService {
 
   /** Tudo ou nada: se um item falha, a transação desfaz a reserva inteira. */
   private ReservaCriada registrar(
-      EspacoConsultado espaco, NovaReserva nova, StatusDaReserva status, OrigemDaReserva origem) {
+      EspacoConsultado espaco,
+      NovaReserva nova,
+      StatusDaReserva status,
+      OrigemDaReserva origem,
+      Instant avisoAceitoEm) {
     List<AmbienteConsultado> ambientes =
         nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
     List<ItemValidado> validados = new ArrayList<>();
@@ -93,22 +106,59 @@ class ReservaService {
     BigDecimal valor =
         criados.stream().map(ItemCriado::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
     Reserva reserva =
-        reservas.saveAndFlush(
-            new Reserva(
-                espaco.id(),
-                nova.data(),
-                nova.nome(),
-                nova.whatsapp(),
-                valor,
-                status,
-                origem,
-                itens));
+        new Reserva(
+            espaco.id(), nova.data(), nova.nome(), nova.whatsapp(), valor, status, origem, itens);
+    TokenDoLink token = TokenDoLink.novo();
+    reserva.usarLink(token);
+    reserva.registrarAceite(avisoAceitoEm);
+    reservas.saveAndFlush(reserva);
     registrarOcupacoes(espaco, nova.data(), reserva, validados);
     List<ItemCriado> comIds =
         IntStream.range(0, criados.size())
             .mapToObj(i -> criados.get(i).comId(reserva.getItens().get(i).getId()))
             .toList();
-    return new ReservaCriada(reserva.getId(), valor, reserva.getStatus(), comIds);
+    return new ReservaCriada(reserva.getId(), valor, reserva.getStatus(), comIds, token);
+  }
+
+  @Transactional(readOnly = true)
+  ReservaDoJogador consultarPeloLink(String token) {
+    Reserva reserva =
+        reservas
+            .findByTokenDoLink(token)
+            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Reserva não encontrada."));
+    EspacoConsultado espaco = exigirEspaco(catalogo.buscarEspaco(reserva.getEspacoId()));
+    // O salão tem duas ocupações por item, a dele e a da quadra, no mesmo intervalo.
+    Map<UUID, Ocupacao> intervalos =
+        ocupacoes
+            .findByReservaAmbienteIdIn(
+                reserva.getItens().stream().map(ReservaAmbiente::getId).toList())
+            .stream()
+            .collect(
+                Collectors.toMap(
+                    Ocupacao::getReservaAmbienteId, Function.identity(), (uma, outra) -> uma));
+    List<ItemDoJogador> itens =
+        reserva.getItens().stream()
+            .map(item -> itemDoJogador(espaco.id(), item, intervalos.get(item.getId())))
+            .sorted(Comparator.comparing(ItemDoJogador::inicio))
+            .toList();
+    return new ReservaDoJogador(
+        reserva.getData(), espaco.fuso().getId(), reserva.getStatus(), reserva.getValor(), itens);
+  }
+
+  private ItemDoJogador itemDoJogador(UUID espacoId, ReservaAmbiente item, Ocupacao intervalo) {
+    return new ItemDoJogador(
+        buscarAmbiente(espacoId, item.getAmbienteId()).nome(),
+        intervalo.getInicio(),
+        intervalo.getFim(),
+        !item.isAtivo());
+  }
+
+  @Transactional
+  TokenDoLink gerarLink(UUID espacoId, UUID reservaId) {
+    Reserva reserva = buscarReserva(espacoId, reservaId);
+    TokenDoLink token = TokenDoLink.novo();
+    reserva.usarLink(token);
+    return token;
   }
 
   @Transactional

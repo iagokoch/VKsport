@@ -90,7 +90,7 @@ class IsolamentoDoPainelTests {
   }
 
   @Test
-  void lancarEAjustarSemSessaoDao401ESemTokenCsrfDao403() {
+  void lancarAjustarEGerarLinkSemSessaoDao401ESemTokenCsrfDao403() {
     UUID reserva = criarReservaDeA();
     Cookie token = tokenCsrf();
     MockHttpSession sessao = entrarComoB();
@@ -100,7 +100,9 @@ class IsolamentoDoPainelTests {
                 "/api/painel/reservas",
                 HttpMethod.POST,
                 "/api/painel/reservas/" + reserva,
-                HttpMethod.PATCH)
+                HttpMethod.PATCH,
+                "/api/painel/reservas/" + reserva + "/link",
+                HttpMethod.POST)
             .entrySet()) {
       assertThat(
               mvc.method(rota.getValue())

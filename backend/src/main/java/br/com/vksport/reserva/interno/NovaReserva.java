@@ -13,7 +13,8 @@ record NovaReserva(
     @NotNull LocalDate data,
     @NotBlank String nome,
     @NotBlank String whatsapp,
-    @NotEmpty @Valid List<ItemDaReserva> itens) {
+    @NotEmpty @Valid List<ItemDaReserva> itens,
+    Boolean aceitouAvisoDePrivacidade) {
 
   /** {@code quadraIncluidaId} é só do salão: a quadra que fica travada junto com ele. */
   record ItemDaReserva(

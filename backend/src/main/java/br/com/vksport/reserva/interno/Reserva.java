@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +27,8 @@ class Reserva {
   private String whatsapp;
   private BigDecimal valor;
   private BigDecimal valorCalculado;
+  private String tokenDoLink;
+  private Instant avisoAceitoEm;
 
   @Enumerated(EnumType.STRING)
   private StatusDaReserva status;
@@ -63,6 +66,18 @@ class Reserva {
     return id;
   }
 
+  UUID getEspacoId() {
+    return espacoId;
+  }
+
+  LocalDate getData() {
+    return data;
+  }
+
+  BigDecimal getValor() {
+    return valor;
+  }
+
   StatusDaReserva getStatus() {
     return status;
   }
@@ -73,6 +88,15 @@ class Reserva {
 
   List<ReservaAmbiente> getItens() {
     return itens;
+  }
+
+  /** O link anterior, se havia, deixa de funcionar. */
+  void usarLink(TokenDoLink token) {
+    this.tokenDoLink = token.valor();
+  }
+
+  void registrarAceite(Instant momento) {
+    this.avisoAceitoEm = momento;
   }
 
   void ajustarValor(BigDecimal novoValor) {

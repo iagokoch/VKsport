@@ -1,6 +1,7 @@
 package br.com.vksport.reserva.interno;
 
 import br.com.vksport.acesso.ContaDoPainel;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotEmpty;
@@ -9,8 +10,10 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +35,25 @@ class ReservaController {
   ReservaCriada criar(@PathVariable String slug, @Valid @RequestBody NovaReserva pedido) {
     return reservas.criar(slug, pedido);
   }
+
+  /**
+   * O token vem no header, e não no caminho, para não aparecer em log de acesso. O pedido entra
+   * inteiro porque o Spring MVC, em TRACE, escreve os argumentos do método.
+   */
+  @GetMapping("/api/publico/minha-reserva")
+  ReservaDoJogador consultar(HttpServletRequest pedido) {
+    String autorizacao = pedido.getHeader(HttpHeaders.AUTHORIZATION);
+    String esquema = "Bearer ";
+    boolean temToken = autorizacao != null && autorizacao.startsWith(esquema);
+    return reservas.consultarPeloLink(temToken ? autorizacao.substring(esquema.length()) : "");
+  }
+
+  @PostMapping("/api/painel/reservas/{reservaId}/link")
+  LinkGerado gerarLink(@AuthenticationPrincipal ContaDoPainel conta, @PathVariable UUID reservaId) {
+    return new LinkGerado(reservas.gerarLink(conta.espacoId(), reservaId));
+  }
+
+  record LinkGerado(TokenDoLink token) {}
 
   @PostMapping("/api/painel/reservas")
   @ResponseStatus(HttpStatus.CREATED)
