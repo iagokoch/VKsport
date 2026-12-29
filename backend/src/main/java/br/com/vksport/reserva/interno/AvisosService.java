@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,9 @@ class AvisosService {
   private static final Locale PORTUGUES = Locale.of("pt", "BR");
   private static final DateTimeFormatter DIA_E_MES = DateTimeFormatter.ofPattern("dd/MM");
   private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
+
+  private static final Pattern FORA_DE_UM_NOME = Pattern.compile("[^\\p{L}\\p{M}'’-]+");
+  private static final int TAMANHO_MAXIMO_DO_NOME = 60;
 
   private final ConsultaDoCatalogo catalogo;
   private final JdbcClient jdbc;
@@ -131,12 +135,30 @@ class AvisosService {
     String situacao = reserva.status() == StatusDaReserva.PAGA ? "pago" : "aguardando pagamento";
     return String.format(
         PORTUGUES,
-        "Olá, %s! Sua reserva de %s: %s. Valor: R$ %,.2f (%s).",
-        reserva.nome(),
+        "%s Sua reserva de %s: %s. Valor: R$ %,.2f (%s).",
+        saudacao(reserva.nome()),
         DIA_E_MES.format(reserva.data()),
         horarios,
         reserva.valor(),
         situacao);
+  }
+
+  /**
+   * O nome vem do link público, sem login, e a mensagem sai do WhatsApp da arena: sem pontuação,
+   * número nem quebra de linha, quem reserva não põe nela link, telefone ou chave PIX.
+   */
+  private static String saudacao(String nome) {
+    String limpo =
+        FORA_DE_UM_NOME
+            .matcher(nome)
+            .replaceAll(" ")
+            .strip()
+            .codePoints()
+            .limit(TAMANHO_MAXIMO_DO_NOME)
+            .mapToObj(Character::toString)
+            .collect(Collectors.joining())
+            .strip();
+    return limpo.isEmpty() ? "Olá!" : "Olá, " + limpo + "!";
   }
 
   private String link(String whatsapp, String texto) {

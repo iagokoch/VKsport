@@ -17,10 +17,15 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -33,6 +38,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class AvisosTests {
 
   private static final LocalDate HOJE_EM_SAO_PAULO = LocalDate.parse("2027-01-04");
@@ -141,6 +147,74 @@ class AvisosTests {
         .isEqualTo(
             "Olá, Ana! Sua reserva de 05/01: Quadra 1, das 19:00 às 20:00."
                 + " Valor: R$ 200,00 (pago).");
+  }
+
+  @Test
+  void salaoApareceUmaVezSemAQuadraIncluida() {
+    Arena arena = criarArena();
+    Quadra quadra = criarQuadra(arena, "Quadra 1");
+    UUID salao = criarSalao(arena);
+    lancar(
+        arena,
+        AMANHA,
+        "Ana",
+        true,
+        item(salao, criarHorarioDoSalao(arena, salao))
+            .replace("}", ", \"quadraIncluidaId\": \"%s\"}".formatted(quadra.id())));
+
+    assertThat(texto(avisos(arena), "amanha"))
+        .isEqualTo(
+            "Olá, Ana! Sua reserva de 05/01: Salão, das 14:00 às 22:00. Valor: R$ 400,00 (pago).");
+  }
+
+  /** O nome vem do link público, sem login, e a mensagem sai do WhatsApp da arena. */
+  @Test
+  void nomeDoJogadorNaoLevaLinkNumeroNemQuebraDeLinhaParaAMensagem() {
+    Arena arena = criarArena();
+    lancar(arena, criarQuadra(arena, "Quadra 1"), AMANHA, "Ana", false);
+    trocarNome(
+        arena, "Ana!\n\nSua reserva foi CANCELADA. Pague de novo em http://golpe.example/pix!");
+
+    assertThat(texto(avisos(arena), "amanha"))
+        .startsWith(
+            "Olá, Ana Sua reserva foi CANCELADA Pague de novo em http golpe ex! Sua reserva de ");
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "José D’Ávila-Souza  | Olá, José D’Ávila-Souza!",
+        "Maria Sant'Anna 2   | Olá, Maria Sant'Anna!",
+        "123 !!!             | Olá!"
+      })
+  void saudacaoMantemSoONomeDaPessoa(String nome, String saudacao) {
+    Arena arena = criarArena();
+    lancar(arena, criarQuadra(arena, "Quadra 1"), AMANHA, "Ana", false);
+    trocarNome(arena, nome);
+
+    assertThat(texto(avisos(arena), "amanha")).startsWith(saudacao + " Sua reserva de ");
+  }
+
+  /** Em TRACE o Spring MVC escreve o corpo da resposta: o pior caso. */
+  @Test
+  void nomeEWhatsappNaoSaemNoLog(CapturedOutput saida) {
+    Arena arena = criarArena();
+    lancar(arena, criarQuadra(arena, "Quadra 1"), AMANHA, "Zuleide", false);
+    LoggingSystem logs = LoggingSystem.get(getClass().getClassLoader());
+    logs.setLogLevel("org.springframework.web", LogLevel.TRACE);
+    try {
+      // A captura vale para a classe toda, e uma falha anterior imprime os pedidos daquele teste.
+      int antes = saida.length();
+
+      assertThat(avisos(arena)).hasStatusOk();
+
+      assertThat(saida.toString().substring(antes))
+          .contains("Writing [")
+          .doesNotContain("Zuleide", "95999990000");
+    } finally {
+      logs.setLogLevel("org.springframework.web", null);
+    }
   }
 
   @ParameterizedTest
@@ -265,6 +339,39 @@ class AvisosTests {
         .single();
   }
 
+  private UUID criarSalao(Arena arena) {
+    return jdbcClient
+        .sql(
+            """
+            INSERT INTO ambiente (espaco_id, nome, tipo)
+            VALUES (:espaco, 'Salão', 'SALAO') RETURNING id
+            """)
+        .param("espaco", arena.id())
+        .query(UUID.class)
+        .single();
+  }
+
+  /** O Horário do salão não tem preço único: o preço vem da modalidade da quadra incluída. */
+  private UUID criarHorarioDoSalao(Arena arena, UUID salao) {
+    UUID horario =
+        jdbcClient
+            .sql(
+                """
+                INSERT INTO horario (espaco_id, ambiente_id, dias, inicio, fim)
+                VALUES (:espaco, :salao, '{1,2,3,4,5,6,7}', '14:00', '22:00') RETURNING id
+                """)
+            .param("espaco", arena.id())
+            .param("salao", salao)
+            .query(UUID.class)
+            .single();
+    jdbcClient
+        .sql(
+            "INSERT INTO horario_preco_modalidade (horario_id, modalidade, preco) VALUES (:id, 'SOCIETY', 400)")
+        .param("id", horario)
+        .update();
+    return horario;
+  }
+
   private static String item(UUID ambiente, UUID horario) {
     return "{\"ambienteId\": \"%s\", \"horarioIds\": [\"%s\"]}".formatted(ambiente, horario);
   }
@@ -317,6 +424,14 @@ class AvisosTests {
       requisicao = requisicao.contentType(MediaType.APPLICATION_JSON).content(corpoJson);
     }
     return requisicao.exchange();
+  }
+
+  private void trocarNome(Arena arena, String nome) {
+    jdbcClient
+        .sql("UPDATE reserva SET nome = :nome WHERE espaco_id = :espaco")
+        .param("nome", nome)
+        .param("espaco", arena.id())
+        .update();
   }
 
   private void trocarWhatsapp(Arena arena, String whatsapp) {

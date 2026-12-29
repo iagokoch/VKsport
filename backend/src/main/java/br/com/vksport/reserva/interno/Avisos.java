@@ -7,5 +7,12 @@ import java.util.UUID;
 record Avisos(List<Aviso> amanha, List<Aviso> aguardandoPagamento) {
 
   /** {@code link} é nulo quando o WhatsApp informado não forma um número. */
-  record Aviso(UUID reservaId, String nome, String whatsapp, String texto, String link) {}
+  record Aviso(UUID reservaId, String nome, String whatsapp, String texto, String link) {
+
+    /** Nome e WhatsApp não vão para o log. */
+    @Override
+    public String toString() {
+      return reservaId.toString();
+    }
+  }
 }
