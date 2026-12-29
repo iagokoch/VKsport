@@ -8,6 +8,15 @@ import org.springframework.data.jpa.repository.Query;
 
 interface OcupacaoRepository extends JpaRepository<Ocupacao, UUID> {
 
+  /**
+   * Enfileira até o fim da transação as criações de um Espaço. Sem a fila, duas esperam uma pela
+   * outra, o banco aborta uma por deadlock e a recusa pode citar um Horário que fica livre.
+   */
+  @Query(
+      value = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(CAST(:espacoId AS text), 0))",
+      nativeQuery = true)
+  int enfileirarCriacoes(UUID espacoId);
+
   /** Libera os intervalos dos itens: o salão e a quadra incluída pertencem ao mesmo item. */
   @Modifying
   @Query("update Ocupacao o set o.ativa = false where o.reservaAmbienteId in :itemIds")

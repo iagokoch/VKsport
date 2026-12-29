@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -294,6 +293,7 @@ class ReservaService {
 
   private void registrarOcupacoes(
       EspacoConsultado espaco, LocalDate data, Reserva reserva, List<ItemValidado> validados) {
+    ocupacoes.enfileirarCriacoes(espaco.id());
     for (int i = 0; i < validados.size(); i++) {
       UUID itemId = reserva.getItens().get(i).getId();
       ItemValidado validado = validados.get(i);
@@ -305,7 +305,7 @@ class ReservaService {
 
   /**
    * Uma ocupação por Ambiente do item, estendida um Horário por vez: assim o banco recusa
-   * exatamente o Horário em conflito, sem consultar antes, mesmo entre pedidos simultâneos.
+   * exatamente o Horário em conflito, sem consultar antes.
    */
   private void ocupar(
       EspacoConsultado espaco,
@@ -331,10 +331,6 @@ class ReservaService {
   private void gravar(Ocupacao ocupacao, AmbienteConsultado ambiente, HorarioConsultado horario) {
     try {
       ocupacoes.saveAndFlush(ocupacao);
-    } catch (CannotAcquireLockException deadlock) {
-      // A EXCLUDE grava antes de conferir: dois pedidos simultâneos esperam um pelo outro e o banco
-      // aborta um deles. É a mesma sobreposição, recusada de outro jeito.
-      throw horarioJaReservado(ambiente, horario);
     } catch (DataIntegrityViolationException erro) {
       String causa = NestedExceptionUtils.getMostSpecificCause(erro).getMessage();
       if (causa == null || !causa.contains(RESTRICAO_DE_SOBREPOSICAO)) {
