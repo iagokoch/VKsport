@@ -1,0 +1,35 @@
+{
+  "nome": "Arena Exemplo",
+  "slug": "arena-exemplo",
+  "fuso": "America/Sao_Paulo",
+  "ambientes": [
+    {
+      "nome": "Quadra 1",
+      "tipo": "QUADRA",
+      "modalidade": "SOCIETY",
+      "horarios": [
+        { "dias": [1, 2, 3, 4, 5], "inicio": "18:00", "fim": "19:00", "preco": 100.00 },
+        { "dias": [1, 2, 3, 4, 5], "inicio": "19:00", "fim": "20:00", "preco": 120.00 }
+      ]
+    },
+    {
+      "nome": "Churrasqueira",
+      "tipo": "CHURRASQUEIRA",
+      "requisitos": [{ "ambiente": "Quadra 1" }],
+      "horarios": [{ "dias": [6, 7], "inicio": "12:00", "fim": "18:00", "preco": 80.00 }]
+    },
+    {
+      "nome": "Salão",
+      "tipo": "SALAO",
+      "requisitos": [{ "tipo": "QUADRA" }],
+      "horarios": [
+        {
+          "dias": [6, 7],
+          "inicio": "18:00",
+          "fim": "23:00",
+          "precosPorModalidade": { "SOCIETY": 500.00, "FUTSAL": 450.00, "FUTEVOLEI": 400.00 }
+        }
+      ]
+    }
+  ]
+}
