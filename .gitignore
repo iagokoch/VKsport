@@ -27,3 +27,6 @@ build/
 *.log
 .DS_Store
 deploy/backups/
+# Espaços reais: só o exemplo fictício é versionado
+deploy/espaco*.json
+!deploy/espaco.exemplo.json

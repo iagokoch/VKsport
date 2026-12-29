@@ -14,6 +14,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 class CatalogoService {
@@ -39,6 +40,11 @@ class CatalogoService {
     this.jdbcClient = jdbcClient;
   }
 
+  Espaco criarEspaco(UUID espacoId, String nome, String slug, String fuso) {
+    validarFuso(fuso);
+    return espacos.save(new Espaco(espacoId, nome, slug, fuso));
+  }
+
   @Transactional
   Espaco alterarEspaco(UUID espacoId, String nome, String fuso) {
     Espaco espaco =
@@ -48,12 +54,18 @@ class CatalogoService {
     if (nome != null && nome.isBlank()) {
       throw ErroDeNegocio.regraViolada("O nome do Espaço não pode ficar em branco.");
     }
-    if (fuso != null && !ZoneId.getAvailableZoneIds().contains(fuso)) {
-      throw ErroDeNegocio.regraViolada(
-          "O fuso \"" + fuso + "\" não existe. Exemplo: America/Sao_Paulo.");
+    if (fuso != null) {
+      validarFuso(fuso);
     }
     espaco.alterar(nome != null ? nome : espaco.getNome(), fuso != null ? fuso : espaco.getFuso());
     return espaco;
+  }
+
+  private void validarFuso(String fuso) {
+    if (!ZoneId.getAvailableZoneIds().contains(fuso)) {
+      throw ErroDeNegocio.regraViolada(
+          "O fuso \"" + fuso + "\" não existe. Exemplo: America/Sao_Paulo.");
+    }
   }
 
   Ambiente criarAmbiente(UUID espacoId, String nome, TipoDeAmbiente tipo, Modalidade modalidade) {
@@ -86,7 +98,8 @@ class CatalogoService {
 
   /**
    * Sem {@code @Transactional} de propósito: quando o banco recusa a sobreposição, a transação do
-   * {@code saveAndFlush} já terminou e a consulta do Horário em conflito pode rodar.
+   * {@code saveAndFlush} já terminou e a consulta do Horário em conflito pode rodar. Dentro de uma
+   * transação maior (a carga do Espaço) o banco a abortou, e o erro sai sem o Horário em conflito.
    */
   Horario criarHorario(UUID espacoId, UUID ambienteId, NovoHorario novo) {
     Ambiente ambiente = buscarAmbiente(espacoId, ambienteId);
@@ -108,10 +121,13 @@ class CatalogoService {
       if (!violaSobreposicao(erro)) {
         throw erro;
       }
-      throw ErroDeNegocio.conflito("Esse Horário se sobrepõe a outro já cadastrado no Ambiente.")
-          .comPropriedade(
-              "horarioEmConflitoId",
-              buscarHorarioEmConflito(ambienteId, diasOrdenados, inicio, fim));
+      var conflito =
+          ErroDeNegocio.conflito("Esse Horário se sobrepõe a outro já cadastrado no Ambiente.");
+      if (TransactionSynchronizationManager.isActualTransactionActive()) {
+        throw conflito;
+      }
+      throw conflito.comPropriedade(
+          "horarioEmConflitoId", buscarHorarioEmConflito(ambienteId, diasOrdenados, inicio, fim));
     }
   }
 

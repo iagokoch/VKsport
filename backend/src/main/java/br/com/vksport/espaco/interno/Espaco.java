@@ -14,6 +14,13 @@ class Espaco {
 
   protected Espaco() {}
 
+  Espaco(UUID id, String nome, String slug, String fuso) {
+    this.id = id;
+    this.nome = nome;
+    this.slug = slug;
+    this.fuso = fuso;
+  }
+
   UUID getId() {
     return id;
   }

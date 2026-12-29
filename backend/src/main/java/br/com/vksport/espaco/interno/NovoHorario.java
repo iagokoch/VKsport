@@ -11,8 +11,8 @@ import java.util.Map;
  * Pedido de Horário. O salão traz {@code precosPorModalidade}; os demais Ambientes, {@code preco}.
  */
 record NovoHorario(
-    @NotNull List<Integer> dias,
-    @NotNull LocalTime inicio,
-    @NotNull LocalTime fim,
+    @NotNull(message = "é obrigatório") List<Integer> dias,
+    @NotNull(message = "é obrigatório") LocalTime inicio,
+    @NotNull(message = "é obrigatório") LocalTime fim,
     BigDecimal preco,
     Map<Modalidade, BigDecimal> precosPorModalidade) {}
