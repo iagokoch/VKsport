@@ -6,17 +6,18 @@ Precisa de Docker, das portas 80 e 443 livres e de um domínio apontando para o 
 
 Todos os comandos rodam dentro de `deploy/`.
 
-1. `cp .env.example .env && chmod 600 .env` e preencha. Deixe `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` em branco e gere o id do Espaço com `uuidgen`.
-2. `docker compose up -d --build` e espere `docker compose logs backend` mostrar `Started BackendApplication`.
-3. Crie o Espaço com o id do passo 1:
+1. `cp .env.example .env && chmod 600 .env` e preencha, inclusive `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA`. Gere o id do Espaço com `uuidgen`.
+2. `cp espaco.exemplo.json espaco.json` e descreva o Espaço: nome, `slug` do link público, fuso, Ambientes, Horários, preços (o salão tem um por modalidade) e requisitos (`ambiente`, pelo nome, ou `tipo`). O Git ignora o arquivo.
+3. Carregue o Espaço e a conta do dono. O contêiner não roda como root, então o arquivo precisa ser legível por outros usuários (`chmod 644 espaco.json`).
 
    ```sh
-   docker compose exec postgres psql -U vksport -d vksport -c \
-     "INSERT INTO espaco (id, nome, slug, fuso) VALUES ('<id>', '<nome>', '<slug>', 'America/Sao_Paulo')"
+   docker compose run --rm --build -v "$PWD/espaco.json:/dados/espaco.json:ro" \
+     backend --vksport.espaco.arquivo=/dados/espaco.json
    ```
 
-4. Preencha `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` e rode `docker compose up -d` de novo.
-5. Com a conta criada, apague o valor de `VKSPORT_DONO_SENHA` no `.env` e rode `docker compose up -d` outra vez. Em branco, ou com outra senha, a conta não muda.
+   O comando termina sozinho. Se recusar o arquivo, aponta o item e o motivo e não grava nada. A carga é só a inicial: repetida, não altera o Espaço que já existe.
+4. `docker compose up -d --build` e espere `docker compose logs backend` mostrar `Started BackendApplication`.
+5. Apague o valor de `VKSPORT_DONO_SENHA` no `.env` e rode `docker compose up -d` outra vez. Em branco, ou com outra senha, a conta não muda.
 6. Rode `docker compose restart backup` para gerar um dump já com o Espaço e a conta. O da primeira subida tem só o esquema.
 
 ## Atualizar
