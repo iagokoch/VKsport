@@ -31,6 +31,10 @@ public class ErroDeNegocio extends ErrorResponseException {
     return new ErroDeNegocio(HttpStatus.UNPROCESSABLE_ENTITY, "Regra violada", detalhe);
   }
 
+  public static ErroDeNegocio limiteExcedido(String detalhe) {
+    return new ErroDeNegocio(HttpStatus.TOO_MANY_REQUESTS, "Muitos pedidos", detalhe);
+  }
+
   /** Acrescenta um campo ao corpo do erro, como o id do registro que causou o conflito. */
   public ErroDeNegocio comPropriedade(String nome, Object valor) {
     getBody().setProperty(nome, valor);

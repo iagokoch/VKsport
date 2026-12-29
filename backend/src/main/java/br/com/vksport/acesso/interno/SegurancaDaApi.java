@@ -2,7 +2,9 @@ package br.com.vksport.acesso.interno;
 
 import br.com.vksport.compartilhado.ErroDeNegocio;
 import jakarta.servlet.DispatcherType;
+import java.time.Clock;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -12,14 +14,19 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(LimitesConfigurados.class)
 class SegurancaDaApi {
 
   @Bean
   SecurityFilterChain rotas(
-      HttpSecurity http, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver erros)
+      HttpSecurity http,
+      @Qualifier("handlerExceptionResolver") HandlerExceptionResolver erros,
+      LimitesConfigurados limites,
+      Clock relogio)
       throws Exception {
     AuthenticationEntryPoint naoAutenticado =
         (pedido, resposta, causa) ->
@@ -60,6 +67,8 @@ class SegurancaDaApi {
         // Os endpoints públicos não usam cookie, então não há o que um outro site forjar.
         .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/api/publico/**"))
         .requestCache(cache -> cache.disable())
+        // Antes do CSRF, para contar também o pedido sem token.
+        .addFilterBefore(new LimiteDePedidos(limites, relogio, erros), CsrfFilter.class)
         .build();
   }
 
