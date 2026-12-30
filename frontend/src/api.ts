@@ -34,18 +34,38 @@ export interface Agenda {
   ambientes: { id: string; horarios: Horario[] }[];
 }
 
+export interface NovaReserva {
+  data: string;
+  nome: string;
+  whatsapp: string;
+  aceitouAvisoDePrivacidade: boolean;
+  itens: { ambienteId: string; horarioIds: string[] }[];
+}
+
+export interface ReservaCriada {
+  valor: number;
+}
+
 export class ErroDaApi extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    /** O texto do Problem Details, em português, quando a resposta traz um. */
+    readonly detalhe?: string,
+  ) {
     super(`A API respondeu ${status}`);
   }
 }
 
-async function buscar<T>(caminho: string): Promise<T> {
-  const resposta = await fetch(`/api/publico/${caminho}`);
+async function ler<T>(resposta: Response): Promise<T> {
   if (!resposta.ok) {
-    throw new ErroDaApi(resposta.status);
+    const problema = await resposta.json().catch(() => null);
+    throw new ErroDaApi(resposta.status, problema?.detail);
   }
   return resposta.json();
+}
+
+async function buscar<T>(caminho: string) {
+  return ler<T>(await fetch(`/api/publico/${caminho}`));
 }
 
 export function buscarEspaco(slug: string) {
@@ -54,6 +74,18 @@ export function buscarEspaco(slug: string) {
 
 export function buscarAgenda(slug: string, data: string) {
   return buscar<Agenda>(`${encodeURIComponent(slug)}/agenda?data=${data}`);
+}
+
+export async function criarReserva(slug: string, reserva: NovaReserva) {
+  const resposta = await fetch(
+    `/api/publico/${encodeURIComponent(slug)}/reservas`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reserva),
+    },
+  );
+  return ler<ReservaCriada>(resposta);
 }
 
 /**
@@ -68,6 +100,7 @@ export function criarClienteDeConsultas() {
         networkMode: "always",
         refetchOnReconnect: true,
       },
+      mutations: { networkMode: "always" },
     },
   });
 }
