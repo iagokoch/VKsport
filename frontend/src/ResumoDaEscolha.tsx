@@ -1,41 +1,40 @@
+import type { ReactNode } from "react";
 import { type ItemEscolhido, total } from "./escolha";
 import { intervalo, reais } from "./formato";
 
 export function ResumoDaEscolha({
   itens,
-  perdeuHorario,
+  aviso,
+  aberto,
+  children,
 }: {
   itens: ItemEscolhido[];
-  perdeuHorario: boolean;
+  aviso: string | null;
+  /** Com o formulário aberto, o rodapé cresce e rola inteiro. */
+  aberto: boolean;
+  children: ReactNode;
 }) {
   return (
     <section
       aria-label="Sua escolha"
-      className="flex max-h-[50dvh] shrink-0 flex-col overflow-y-auto border-t border-vk-navy/20 bg-vk-navy/5 [scrollbar-gutter:stable] dark:border-vk-white/25 dark:bg-vk-white/10"
+      className={`flex shrink-0 flex-col overflow-y-auto border-t border-vk-navy/20 bg-vk-navy/5 [scrollbar-gutter:stable] dark:border-vk-white/25 dark:bg-vk-white/10 ${aberto ? "max-h-[80dvh]" : "max-h-[50dvh]"}`}
     >
-      <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col gap-space-2 px-space-4 py-space-3">
+      <div
+        className={`mx-auto flex w-full max-w-3xl flex-col gap-space-2 px-space-4 py-space-3 ${aberto ? "shrink-0" : "min-h-0"}`}
+      >
         <div
           aria-live="polite"
           aria-atomic="true"
           className="flex min-h-0 flex-col gap-space-2"
         >
-          {perdeuHorario && (
-            <p className="text-ui font-bold">
-              Sua lista mudou: um horário que você escolheu não está mais livre.
-            </p>
-          )}
+          {aviso && <p className="text-ui font-bold">{aviso}</p>}
           {itens.length === 0 ? (
             <p className="text-ui">Toque nos horários que você quer.</p>
           ) : (
             <Itens itens={itens} />
           )}
         </div>
-        {itens.length > 0 && (
-          <p className="text-caption">
-            Quer horários separados na mesma quadra? Faça uma reserva para cada
-            um.
-          </p>
-        )}
+        {itens.length > 0 && children}
       </div>
     </section>
   );

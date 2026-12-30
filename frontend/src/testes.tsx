@@ -84,13 +84,18 @@ export const LIVRE_OCUPADO_ENCERRADO = [
 export const rolar = vi.fn();
 Element.prototype.scrollIntoView = rolar;
 
-export const rede = vi.fn<(url: string) => Promise<Response>>();
+export const rede =
+  vi.fn<(url: string, pedido?: RequestInit) => Promise<Response>>();
 
 export function responder(
   porData: (data: string) => object,
   espaco: object = ESPACO,
+  aoReservar = async () => Response.json({ valor: 0 }, { status: 201 }),
 ) {
-  rede.mockImplementation(async (url) => {
+  rede.mockImplementation(async (url, pedido) => {
+    if (pedido?.method === "POST") {
+      return aoReservar();
+    }
     const data = new URL(url, "http://teste").searchParams.get("data");
     return Response.json(data ? porData(data) : espaco);
   });
