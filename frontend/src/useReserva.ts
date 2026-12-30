@@ -5,9 +5,12 @@ import type { Contato } from "./contato";
 import { idsDosHorarios, type ItemEscolhido } from "./escolha";
 import { dataPorExtenso, intervalo } from "./formato";
 
-interface Pedido {
+interface Escolha {
   data: string;
   itens: ItemEscolhido[];
+}
+
+interface Pedido extends Escolha {
   contato: Contato;
 }
 
@@ -18,7 +21,7 @@ function recusa(erro: Error | null) {
     : null;
 }
 
-function semResposta({ data, itens }: Pedido) {
+function duvidaSobre({ data, itens }: Escolha) {
   const escolhidos = itens
     .map(({ ambiente, horarios }) => `${ambiente.nome}, ${intervalo(horarios)}`)
     .join("; ");
@@ -30,8 +33,8 @@ const AGENDA_CONTINUA_VALENDO = [400, 429];
 
 export function useReserva(slug: string) {
   const consultas = useQueryClient();
-  // Fica até uma reserva dar certo: trocar de dia ou de horário não tira a dúvida.
-  const [duvida, setDuvida] = useState<string | null>(null);
+  // Ficam até uma reserva dar certo: trocar de dia ou de horário não tira a dúvida.
+  const [semResposta, setSemResposta] = useState<Escolha[]>([]);
   const atualizarAgenda = () =>
     void consultas.invalidateQueries({ queryKey: ["agenda", slug] });
   const envio = useMutation({
@@ -49,19 +52,25 @@ export function useReserva(slug: string) {
     onError: (erro, pedido) => {
       const recusada = recusa(erro);
       if (!recusada) {
-        setDuvida(semResposta(pedido));
+        setSemResposta((outras) => [
+          ...outras,
+          { data: pedido.data, itens: pedido.itens },
+        ]);
       }
       if (!recusada || !AGENDA_CONTINUA_VALENDO.includes(recusada.status)) {
         atualizarAgenda();
       }
     },
     onSuccess: () => {
-      setDuvida(null);
+      setSemResposta([]);
       atualizarAgenda();
     },
     // Nome e WhatsApp não ficam na memória depois que a tela não precisa mais deles.
     gcTime: 0,
   });
+  const recusada = recusa(envio.error);
+  const agendaMudou =
+    recusada && !AGENDA_CONTINUA_VALENDO.includes(recusada.status);
   return {
     enviar(pedido: Pedido) {
       // O isPending só muda no próximo desenho da tela, tarde demais para um toque duplo.
@@ -71,9 +80,21 @@ export function useReserva(slug: string) {
     },
     /** O pedido que espera resposta. */
     enviando: envio.isPending ? envio.variables : null,
-    avisos: [recusa(envio.error)?.texto, duvida].filter(
-      (aviso) => typeof aviso === "string",
-    ),
+    /** Sem repetir: quem tenta de novo o mesmo horário não precisa ler duas vezes. */
+    avisos: [
+      ...new Set([
+        ...(recusada ? [recusada.texto] : []),
+        ...semResposta.map(duvidaSobre),
+      ]),
+    ],
+    /** Se algum aviso já diz por que o Horário deixou de estar livre. */
+    explica: (data: string, horarioId: string) =>
+      agendaMudou ||
+      semResposta.some(
+        (escolha) =>
+          escolha.data === data &&
+          idsDosHorarios(escolha.itens).includes(horarioId),
+      ),
     feita:
       envio.isSuccess && envio.variables
         ? { ...envio.variables, valor: envio.data.valor }

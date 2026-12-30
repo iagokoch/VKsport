@@ -330,6 +330,62 @@ test("a dúvida sobre a reserva continua à vista ao trocar de dia e de horário
   expect(screen.queryByText(SEM_RESPOSTA)).toBeNull();
 });
 
+test("cada queda guarda a sua dúvida, e perder outro horário também é explicado", async () => {
+  let deSexta = NOITE_LIVRE;
+  responder(
+    (data) => agenda(data === "2027-01-01" ? deSexta : NOITE_LIVRE),
+    ESPACO,
+    async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  );
+  await escolherEReservar();
+  preencher();
+  confirmar();
+  await screen.findByText(SEM_RESPOSTA);
+
+  tocar(/^Sex 1$/);
+  await screen.findByRole("button", { name: /^19:00/ });
+  tocar(/^19:00/);
+  tocar(/^20:00/);
+  // Outra pessoa reserva as 20:00 de sexta: a dúvida de quinta não explica essa perda.
+  deSexta = [
+    horario("19:00", "20:00"),
+    horario("20:00", "21:00", { ocupado: true }),
+  ];
+  fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+  await screen.findByText(/^Sua lista mudou/);
+  expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
+
+  confirmar();
+  await screen.findByText(/reserva de sexta-feira, 1 de janeiro, foi feita/);
+  expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
+});
+
+test("se a agenda falhar durante o envio, o formulário continua até a resposta", async () => {
+  let responderReserva: (resposta: Response) => void = () => {};
+  responder(() => agenda(NOITE_LIVRE));
+  await escolherEReservar();
+  preencher();
+  rede.mockImplementation((_, pedido) =>
+    pedido?.method === "POST"
+      ? new Promise((resolver) => (responderReserva = resolver))
+      : Promise.reject(new TypeError("Failed to fetch")),
+  );
+  confirmar();
+  await screen.findByRole("button", { name: "Reservando…" });
+
+  // A pessoa sai e volta já no dia seguinte: a folha segue com o dia do pedido.
+  vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+  fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+  await screen.findByText(/^Não foi possível carregar os horários/);
+  expect(botao(/^Reservando…$/)).toBeDefined();
+  expect(await escolha()).toContain("quinta-feira, 31 de dezembro");
+
+  responderReserva(Response.json({ valor: 180 }, { status: 201 }));
+  await screen.findByText("Falta pagar para confirmar");
+});
+
 test("uma resposta que nunca chega não prende a tela", async () => {
   const prazo = new AbortController();
   const limite = vi.spyOn(AbortSignal, "timeout").mockReturnValue(prazo.signal);

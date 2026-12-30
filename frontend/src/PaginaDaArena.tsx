@@ -114,10 +114,11 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   // Durante o envio vale o que foi pedido: a agenda pode voltar já com o próprio horário ocupado.
   const itens =
     enviando?.itens ?? (doDia ? itensEscolhidos(ids, ambientes, doDia) : []);
-  const listaMudou = !enviando && idsDosHorarios(itens).length < ids.length;
-  // O motivo que veio do envio já explica a perda.
-  const avisos =
-    listaMudou && reserva.avisos.length === 0 ? [LISTA_MUDOU] : reserva.avisos;
+  const livres = idsDosHorarios(itens);
+  const listaMudou =
+    !enviando &&
+    ids.some((id) => !livres.includes(id) && !reserva.explica(data, id));
+  const avisos = listaMudou ? [LISTA_MUDOU, ...reserva.avisos] : reserva.avisos;
   useEffect(() => {
     if (!feita && voltando.current) {
       voltando.current = false;
@@ -150,7 +151,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
         (doDia || enviando) && (
           <ResumoDaEscolha
             itens={itens}
-            data={data}
+            data={enviando?.data ?? data}
             avisos={avisos}
             aberto={aberto && itens.length > 0}
           >
