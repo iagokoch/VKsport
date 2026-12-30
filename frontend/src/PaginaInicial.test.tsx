@@ -9,7 +9,10 @@ test("mostra a marca e diz como chegar à reserva", () => {
   expect(titulo.querySelector("img")?.getAttribute("src")).toContain(
     "vk-sports-logo-full-navy-text",
   );
-  expect(titulo.querySelector("source")?.getAttribute("srcset")).toContain(
+  const temaEscuro = titulo.querySelector(
+    'source[media="(prefers-color-scheme: dark)"]',
+  );
+  expect(temaEscuro?.getAttribute("srcset")).toContain(
     "vk-sports-logo-full-white-text",
   );
   expect(
