@@ -195,10 +195,7 @@ class IsolamentoDoPainelTests {
 
   @Test
   void agendaPublicaNaoPedeLogin() {
-    assertThat(
-            mvc.get()
-                .uri("/api/publico/isola-a/ambientes/" + quadraA + "/agenda?data=2027-01-05")
-                .exchange())
+    assertThat(mvc.get().uri("/api/publico/isola-a/agenda?data=2027-01-05").exchange())
         .hasStatus(HttpStatus.OK);
   }
 

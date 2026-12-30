@@ -8,14 +8,17 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
-record AgendaPublica(LocalDate data, Ambiente ambiente, List<Horario> horarios) {
-  record Ambiente(UUID id, String nome, TipoDeAmbiente tipo, Modalidade modalidade) {}
+record AgendaPublica(LocalDate data, List<Ambiente> ambientes) {
+  record Ambiente(
+      UUID id, String nome, TipoDeAmbiente tipo, Modalidade modalidade, List<Horario> horarios) {}
 
+  /** {@code encerrado}: já começou, então a reserva seria recusada mesmo com ele livre. */
   record Horario(
       UUID id,
       LocalTime inicio,
       LocalTime fim,
       boolean ocupado,
+      boolean encerrado,
       BigDecimal preco,
       List<Quadra> quadrasDisponiveis) {}
 
