@@ -64,8 +64,8 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 ### Comparativo e telas
 
 - Todo PR que muda comportamento traz o antes e o depois, medidos: resposta da API, tempo ou captura de tela.
-- Antes do código de uma tela, o Iago escolhe o desenho: em tela existente, mostre a atual e 2 opções; em tela nova, 3 opções. Cada opção segue um caminho distinto, e não uma variação de cor.
-- Antes de abrir o PR de uma tela, abra-a no navegador em 360 px e no desktop, use-a e anexe as capturas.
+- Antes do código de uma tela, o Iago escolhe o desenho: em tela existente, mostre a atual e 2 opções; em tela nova, 3 opções. Cada opção segue um caminho distinto, e não uma variação de cor. Vale também no squad: pare e espere a escolha.
+- Antes de abrir o PR de uma tela, abra-a no navegador em 360 px e no desktop, use-a com dados fictícios e anexe as capturas.
 
 ### Squad (plugin do Claude Code)
 
