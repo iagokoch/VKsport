@@ -994,6 +994,29 @@ class ReservaTests {
   }
 
   /** Em TRACE o Spring MVC escreve os argumentos e o corpo da resposta: o pior caso. */
+  /** O Postgres detalha a linha recusada; a restrição temporária provoca essa recusa. */
+  @Test
+  void recusaDoBancoNaoLevaNomeNemWhatsappParaOLog(CapturedOutput saida) {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String corpo =
+        "{\"data\": \"%s\", \"nome\": \"Nome Sigiloso\", \"whatsapp\": \"95988887777\", \"itens\": [%s], \"aceitouAvisoDePrivacidade\": true}"
+            .formatted(TERCA, item(quadra, horario));
+    jdbcClient
+        .sql("ALTER TABLE reserva ADD CONSTRAINT so_do_teste CHECK (nome <> 'Nome Sigiloso')")
+        .update();
+    try {
+      assertThat(post(arena, corpo)).hasFailed();
+    } finally {
+      jdbcClient.sql("ALTER TABLE reserva DROP CONSTRAINT so_do_teste").update();
+    }
+
+    assertThat(saida)
+        .contains("violates check constraint \"so_do_teste\"")
+        .doesNotContain("Nome Sigiloso", "95988887777");
+  }
+
   @Test
   void oTokenNaoSaiNoLog(CapturedOutput saida) {
     Arena painel = criarArenaDoPainel();
