@@ -165,14 +165,14 @@ class AgendaTests {
     assertThat(horariosDe(arena, semHorario)).isEmpty();
   }
 
-  /** O relógio do teste marca 19:30 em São Paulo e 18:30 em Boa Vista. */
+  /** O relógio marca 19:30 em São Paulo e 18:30 em Boa Vista; no instante do início ainda vale. */
   @Test
   void horarioQueJaComecouVemEncerradoNoFusoDaArena() {
     for (String fuso : List.of("America/Sao_Paulo", "America/Boa_Vista")) {
       Arena arena = arena(fuso);
       UUID quadra = ambiente(arena, "QUADRA", "SOCIETY");
-      horario(arena, quadra, "19:00", "20:00");
-      horario(arena, quadra, "20:00", "21:00");
+      horario(arena, quadra, "19:00", "19:30");
+      horario(arena, quadra, "19:30", "20:30");
 
       assertThat(horariosDe(arena, quadra))
           .extracting(horario -> horario.get("encerrado"))
