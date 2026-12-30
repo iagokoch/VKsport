@@ -14,32 +14,20 @@ Logos, ícones, fontes e tokens (cores, tipografia, espaçamento, raio e sombras
 
 ## Como colocar no projeto
 
-1. Copie a pasta inteira para `brand/` na raiz do projeto.
-2. Copie `favicon/` e `logos/` para a pasta pública (`public/` no Vite) e use os caminhos a partir dela.
-3. Importe os estilos uma vez, no ponto de entrada:
+O `frontend/` já faz isto, importando tudo desta pasta, sem cópia:
+
+1. As fontes entram uma vez, no ponto de entrada (`frontend/src/main.tsx`):
 
 ```ts
-import './brand/fonts/fonts.css';
-import './brand/tokens/tokens.css';
+import "../../brand/fonts/fonts.css";
 ```
 
-4. No Tailwind 3, adicione o preset:
-
-```js
-// tailwind.config.js
-module.exports = { presets: [require('./brand/tokens/tailwind.preset.cjs')], content: [/* ... */] };
-```
+2. As logos são importadas onde aparecem, como em `frontend/src/PaginaInicial.tsx`.
+3. No Tailwind 3, o preset está em `frontend/tailwind.config.js`.
 
 Classes do preset: `bg-vk-navy`, `text-vk-lime`, `p-space-5`, `min-h-touch-min`, `rounded-vk-md`, `rounded-vk-lg`, `shadow-vk-md`, `text-title-xl`, `text-body`, `text-ui`, `font-display`.
 
-5. No `index.html`:
-
-```html
-<link rel="icon" href="/favicon/favicon.svg" type="image/svg+xml">
-<link rel="icon" href="/favicon/favicon.ico" sizes="48x48">
-<link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png">
-<meta name="theme-color" content="#27333F">
-```
+4. Favicon, ícone da Apple e `theme-color` estão em `frontend/index.html`.
 
 ## Observações
 
