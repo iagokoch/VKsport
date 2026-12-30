@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import br.com.vksport.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -218,10 +219,10 @@ class IsolamentoDoPainelTests {
   /** Um lançamento válido se fosse feito pelo dono de A. */
   private String lancamentoNaQuadraA() {
     return """
-    {"data":"2027-01-05","nome":"Ana","whatsapp":"1","paga":true,
+    {"data":"%s","nome":"Ana","whatsapp":"1","paga":true,
      "itens":[{"ambienteId":"%s","horarioIds":["%s"]}]}
     """
-        .formatted(quadraA, horarioA);
+        .formatted(LocalDate.now().plusMonths(1), quadraA, horarioA);
   }
 
   private MvcTestResult enviar(HttpMethod metodo, String uri, String json) {
