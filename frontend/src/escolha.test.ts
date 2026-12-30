@@ -89,3 +89,31 @@ test("o total soma os Horários de todos os itens", () => {
 
   expect(total(itens)).toBe(320);
 });
+
+test("sai tudo o que dependia da quadra, mesmo por outro Ambiente", () => {
+  const comPiscina: Ambiente[] = [
+    {
+      id: "piscina",
+      nome: "Piscina",
+      tipo: "PISCINA",
+      requisitos: [
+        {
+          requerAmbienteId: "churrasqueira",
+          requerTipo: null,
+          descricao: "Churrasqueira 1",
+        },
+      ],
+    },
+    ...ambientes,
+  ];
+  const comHorario: Agenda = {
+    ambientes: [
+      ...agenda.ambientes,
+      { id: "piscina", horarios: [horario("p18", 18, 23, 50)] },
+    ],
+  };
+
+  expect(tocar(["s19", "c18", "p18"], "s19", comPiscina, comHorario)).toEqual(
+    [],
+  );
+});

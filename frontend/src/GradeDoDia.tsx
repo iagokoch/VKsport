@@ -90,7 +90,9 @@ function ItemDaGrade({
         <button
           type="button"
           aria-pressed={escolhido}
-          disabled={faltaEscolher !== undefined}
+          // Sem o disabled, que tiraria o botão do Tab: o motivo precisa ser ouvido. A regra da
+          // escolha já ignora este toque.
+          aria-disabled={faltaEscolher !== undefined}
           aria-describedby={faltaEscolher}
           onClick={({ currentTarget: botao }) => {
             // O rodapé cresce com a escolha; só depois disso dá para saber se ele tirou o botão da vista.

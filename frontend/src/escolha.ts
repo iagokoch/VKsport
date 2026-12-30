@@ -48,6 +48,15 @@ function primeiroBloco(horarios: Horario[]) {
   return buraco === -1 ? horarios : horarios.slice(0, buraco);
 }
 
+/** Repete porque quem sai pode ser o requisito de outro que ficou. */
+function comRequisitoAtendido(itens: ItemEscolhido[]): ItemEscolhido[] {
+  const escolhidos = itens.map(({ ambiente }) => ambiente);
+  const ficam = itens.filter(({ ambiente }) =>
+    requisitoAtendido(ambiente, escolhidos),
+  );
+  return ficam.length === itens.length ? itens : comRequisitoAtendido(ficam);
+}
+
 /** O que ainda pode ser reservado do que a pessoa tocou, com a agenda de agora. */
 export function itensEscolhidos(
   ids: string[],
@@ -64,10 +73,7 @@ export function itensEscolhidos(
       ),
     }))
     .filter(({ horarios }) => horarios.length > 0);
-  const escolhidos = itens.map(({ ambiente }) => ambiente);
-  return itens.filter(({ ambiente }) =>
-    requisitoAtendido(ambiente, escolhidos),
-  );
+  return comRequisitoAtendido(itens);
 }
 
 export function idsDosHorarios(itens: ItemEscolhido[]) {
