@@ -7,7 +7,7 @@
 
 Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. A meta é que o horário só fique reservado depois de pago, com o dinheiro caindo direto na conta do dono da arena.
 
-> **Em construção.** Há uma API de reservas; ainda não há telas nem pagamento. Não está pronto para uso em produção.
+> **Em construção.** Há uma API de reservas; a base do front existe, mas ainda não há telas de reserva nem pagamento. Não está pronto para uso em produção.
 
 ## O que o sistema resolve
 
@@ -49,14 +49,15 @@ Tudo pela API:
 - **Testes:** JUnit, Testcontainers
 - **Qualidade:** Spotless (formatação) e verificação das fronteiras entre módulos, ambas no `verify`
 - **CI:** GitHub Actions
-- **Frontend** (a seguir): React, TypeScript, Vite, Tailwind
+- **Frontend:** React, TypeScript, Vite, Tailwind; ESLint, Prettier e Vitest
 
 ## Estrutura
 
 ```
 backend/    API em Spring Boot, em módulos: acesso, espaco, reserva, agenda, compartilhado
+frontend/   telas em React (por enquanto, só a base)
 deploy/     publicação em um servidor (Docker Compose e Caddy)
-brand/      identidade visual (logos, ícones, tokens de cor e tipografia)
+brand/      identidade visual (logos, ícones, fontes, tokens de cor e tipografia)
 compose.yaml  Postgres 18 para desenvolvimento
 ```
 
@@ -64,7 +65,7 @@ Os módulos ficam em `backend/src/main/java/br/com/vksport/`. Cada um expõe uma
 
 ## Rodando localmente
 
-Pré-requisitos: JDK 21 e Docker.
+Pré-requisitos: JDK 21 e Docker; Node 24 para o front.
 
 ```sh
 cp .env.example .env        # troque a senha do banco
@@ -83,15 +84,25 @@ sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo
 
 Para entrar no painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente.
 
+Para abrir o front:
+
+```sh
+cd frontend
+npm ci --ignore-scripts
+npm run dev
+```
+
+Para conferi-lo: `npm run lint`, `npm test` e `npm run build`.
+
 ## Roteiro
 
 1. Estrutura do projeto, banco e testes automáticos — **pronto**
 2. Módulo `espaco`: ambientes, modalidades, horários, preços, fuso — **pronto**
 3. Reserva com vários ambientes e a restrição contra reserva dupla — **pronto**
 4. Agenda pública e do balcão — **pronto** na API
-5. Frontend (React + TypeScript)
+5. Frontend (React + TypeScript) — base **pronta**; seguem o link público e o balcão
 6. Pagamento por Pix e pacote de mensalista
 
 ## Licença e marca
 
-Ver o arquivo `LICENSE`. O nome VK Sports e os arquivos em `brand/` não estão cobertos pela licença do código.
+Ver o arquivo `LICENSE`. O nome VK Sports e os arquivos em `brand/` não estão cobertos pela licença do código. As fontes em `brand/fonts/` são de terceiros, sob a licença `OFL.txt` da mesma pasta.
