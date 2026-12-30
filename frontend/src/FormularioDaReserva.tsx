@@ -20,6 +20,7 @@ export function FormularioDaReserva({
   nomeDaArena,
   contato,
   aoMudar,
+  enviando,
   aoEnviar,
   aoVoltar,
 }: {
@@ -27,6 +28,7 @@ export function FormularioDaReserva({
   nomeDaArena: string;
   contato: Contato;
   aoMudar: (contato: Contato) => void;
+  enviando: boolean;
   aoEnviar: () => void;
   aoVoltar: () => void;
 }) {
@@ -110,7 +112,9 @@ export function FormularioDaReserva({
       </label>
       {mensagemDe("aceite")}
       <AvisoDePrivacidade nomeDaArena={nomeDaArena} />
-      <Botao type="submit">Confirmar reserva</Botao>
+      <Botao type="submit" aria-disabled={enviando}>
+        {enviando ? "Reservando…" : "Confirmar reserva"}
+      </Botao>
       <Botao secundario onClick={aoVoltar}>
         Voltar aos horários
       </Botao>
