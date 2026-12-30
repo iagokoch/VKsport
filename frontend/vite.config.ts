@@ -8,5 +8,6 @@ export default defineConfig({
   css: { postcss: { plugins: [tailwindcss(), autoprefixer()] } },
   // A marca fica fora desta pasta; o resto do repositório não é servido em desenvolvimento.
   server: { fs: { allow: [".", "../brand"] } },
-  test: { environment: "jsdom" },
+  // Com os globais, a Testing Library limpa a tela entre um teste e outro.
+  test: { environment: "jsdom", globals: true },
 });
