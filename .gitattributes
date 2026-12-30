@@ -1,3 +1,5 @@
 # Scripts de shell e instruções dos agentes precisam de LF mesmo com core.autocrlf=true no Windows.
 *.sh text eol=lf
 agents/*.md text eol=lf
+# O Prettier do front exige LF.
+frontend/** text=auto eol=lf
