@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import br.com.vksport.PainelAutenticado;
 import br.com.vksport.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +18,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 @Import({TestcontainersConfiguration.class, PainelAutenticado.class})
@@ -23,6 +27,11 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 class AgendaTests {
   @Autowired MockMvcTester mvc;
   @Autowired JdbcClient jdbc;
+  @TestBean Clock relogio;
+
+  static Clock relogio() {
+    return Clock.fixed(Instant.parse("2027-01-05T22:30:00Z"), ZoneOffset.UTC);
+  }
 
   @Test
   void agendaPublicaMostraHorarioLivreSemDadosPessoais() {
@@ -43,13 +52,11 @@ class AgendaTests {
         .param("id", espaco)
         .param("ambiente", ambiente)
         .update();
-    var resposta =
-        mvc.get()
-            .uri("/api/publico/" + slug + "/ambientes/" + ambiente + "/agenda?data=2027-01-05")
-            .exchange();
+    var resposta = mvc.get().uri("/api/publico/" + slug + "/agenda?data=2027-01-05").exchange();
     assertThat(resposta).hasStatus(HttpStatus.OK);
-    assertThat(resposta).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(false);
-    assertThat(resposta).bodyJson().extractingPath("$.horarios[0].preco").isEqualTo(100.0);
+    String primeiro = "$.ambientes[0].horarios[0]";
+    assertThat(resposta).bodyJson().extractingPath(primeiro + ".ocupado").isEqualTo(false);
+    assertThat(resposta).bodyJson().extractingPath(primeiro + ".preco").isEqualTo(100.0);
     assertThat(
             new String(
                 resposta.getResponse().getContentAsByteArray(),
@@ -116,11 +123,61 @@ class AgendaTests {
     return reserva;
   }
 
-  private org.springframework.test.web.servlet.assertj.MvcTestResult publica(
-      Arena arena, UUID ambiente) {
-    return mvc.get()
-        .uri("/api/publico/" + arena.slug() + "/ambientes/" + ambiente + "/agenda?data=2027-01-05")
-        .exchange();
+  private org.springframework.test.web.servlet.assertj.MvcTestResult publica(Arena arena) {
+    return mvc.get().uri("/api/publico/" + arena.slug() + "/agenda?data=2027-01-05").exchange();
+  }
+
+  private List<Map<String, Object>> horariosDe(Arena arena, UUID ambiente) {
+    var resposta = publica(arena);
+    assertThat(resposta).hasStatus(HttpStatus.OK);
+    String corpo =
+        new String(
+            resposta.getResponse().getContentAsByteArray(),
+            java.nio.charset.StandardCharsets.UTF_8);
+    return JsonPath.read(corpo, "$.ambientes[?(@.id=='" + ambiente + "')].horarios[*]");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> quadrasDe(Map<String, Object> horario) {
+    return (List<Map<String, Object>>) horario.get("quadrasDisponiveis");
+  }
+
+  @Test
+  void agendaPublicaTrazTodosOsAmbientesDaArenaESoDela() {
+    Arena arena = arena("America/Sao_Paulo");
+    UUID quadra = ambiente(arena, "QUADRA", "SOCIETY");
+    UUID churrasqueira = ambiente(arena, "CHURRASQUEIRA", null);
+    UUID semHorario = ambiente(arena, "QUADRA", "FUTSAL");
+    horario(arena, quadra, "19:00", "20:00");
+    horario(arena, quadra, "20:00", "21:00");
+    horario(arena, churrasqueira, "18:00", "23:00");
+    ambiente(arena("America/Sao_Paulo"), "QUADRA", "SOCIETY");
+
+    assertThat(publica(arena))
+        .hasStatus(HttpStatus.OK)
+        .bodyJson()
+        .extractingPath("$.ambientes[*].id")
+        .asArray()
+        .containsExactlyInAnyOrder(
+            quadra.toString(), churrasqueira.toString(), semHorario.toString());
+    assertThat(horariosDe(arena, quadra)).hasSize(2);
+    assertThat(horariosDe(arena, churrasqueira)).hasSize(1);
+    assertThat(horariosDe(arena, semHorario)).isEmpty();
+  }
+
+  /** O relógio do teste marca 19:30 em São Paulo e 18:30 em Boa Vista. */
+  @Test
+  void horarioQueJaComecouVemEncerradoNoFusoDaArena() {
+    for (String fuso : List.of("America/Sao_Paulo", "America/Boa_Vista")) {
+      Arena arena = arena(fuso);
+      UUID quadra = ambiente(arena, "QUADRA", "SOCIETY");
+      horario(arena, quadra, "19:00", "20:00");
+      horario(arena, quadra, "20:00", "21:00");
+
+      assertThat(horariosDe(arena, quadra))
+          .extracting(horario -> horario.get("encerrado"))
+          .containsExactly(fuso.equals("America/Sao_Paulo"), false);
+    }
   }
 
   @Test
@@ -130,10 +187,10 @@ class AgendaTests {
     horario(arena, ambiente, "19:00", "20:00");
     horario(arena, ambiente, "20:00", "21:00");
     UUID reserva = ocupar(arena, ambiente, "2027-01-05T22:00:00Z", "2027-01-05T23:00:00Z");
-    var resposta = publica(arena, ambiente);
-    assertThat(resposta).hasStatus(HttpStatus.OK);
-    assertThat(resposta).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(true);
-    assertThat(resposta).bodyJson().extractingPath("$.horarios[1].ocupado").isEqualTo(false);
+    assertThat(horariosDe(arena, ambiente))
+        .extracting(horario -> horario.get("ocupado"))
+        .containsExactly(true, false);
+    var resposta = publica(arena);
     assertThat(
             new String(
                 resposta.getResponse().getContentAsByteArray(),
@@ -150,18 +207,12 @@ class AgendaTests {
     UUID reserva = ocupar(arena, ambiente, "2027-01-05T22:00:00Z", "2027-01-05T23:00:00Z");
     jdbc.sql("UPDATE horario SET ativo=false WHERE id=:id").param("id", antigo).update();
     horario(arena, ambiente, "19:30", "20:30");
-    assertThat(publica(arena, ambiente))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(true);
+    assertThat(horariosDe(arena, ambiente).getFirst()).containsEntry("ocupado", true);
     jdbc.sql(
             "UPDATE ocupacao SET ativa=false WHERE reserva_ambiente_id IN (SELECT id FROM reserva_ambiente WHERE reserva_id=:id)")
         .param("id", reserva)
         .update();
-    assertThat(publica(arena, ambiente))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(false);
+    assertThat(horariosDe(arena, ambiente).getFirst()).containsEntry("ocupado", false);
   }
 
   @Test
@@ -172,12 +223,7 @@ class AgendaTests {
     UUID inativo = horario(arena, ambiente, "11:00", "12:00");
     jdbc.sql("UPDATE horario SET dias=ARRAY[1] WHERE id=:id").param("id", segunda).update();
     jdbc.sql("UPDATE horario SET ativo=false WHERE id=:id").param("id", inativo).update();
-    assertThat(publica(arena, ambiente))
-        .hasStatus(HttpStatus.OK)
-        .bodyJson()
-        .extractingPath("$.horarios")
-        .asArray()
-        .isEmpty();
+    assertThat(horariosDe(arena, ambiente)).isEmpty();
   }
 
   @Test
@@ -187,21 +233,14 @@ class AgendaTests {
       UUID ambiente = ambiente(arena, "QUADRA", "SOCIETY");
       horario(arena, ambiente, "19:00", "20:00");
       ocupar(arena, ambiente, "2027-01-05T22:00:00Z", "2027-01-05T23:00:00Z");
-      assertThat(publica(arena, ambiente))
-          .bodyJson()
-          .extractingPath("$.horarios[0].ocupado")
-          .isEqualTo(fuso.equals("America/Sao_Paulo"));
+      assertThat(horariosDe(arena, ambiente).getFirst())
+          .containsEntry("ocupado", fuso.equals("America/Sao_Paulo"));
     }
   }
 
   @Test
-  void recusaAmbienteDeOutraArenaESlugInexistente() {
-    Arena primeira = arena("America/Sao_Paulo");
-    Arena outra = arena("America/Boa_Vista");
-    UUID ambiente = ambiente(outra, "QUADRA", "SOCIETY");
-    assertThat(publica(primeira, ambiente)).hasStatus(HttpStatus.NOT_FOUND);
-    assertThat(publica(primeira, UUID.randomUUID())).hasStatus(HttpStatus.NOT_FOUND);
-    assertThat(publica(new Arena(primeira.id(), "ausente-" + UUID.randomUUID()), ambiente))
+  void slugInexistenteDa404() {
+    assertThat(publica(new Arena(UUID.randomUUID(), "ausente-" + UUID.randomUUID())))
         .hasStatus(HttpStatus.NOT_FOUND);
   }
 
@@ -309,27 +348,14 @@ class AgendaTests {
         .update();
     ocupar(arena, livre, "2027-01-05T13:00:00Z", "2027-01-05T14:00:00Z");
     ocupar(arena, ocupada, "2027-01-05T22:00:00Z", "2027-01-05T23:00:00Z");
-    var resposta = publica(arena, salao);
-    assertThat(resposta).hasStatus(HttpStatus.OK);
-    assertThat(resposta).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(false);
-    assertThat(resposta)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis")
-        .asArray()
-        .hasSize(1);
-    assertThat(resposta)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis[0].id")
-        .isEqualTo(livre.toString());
-    assertThat(resposta)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis[0].preco")
-        .isEqualTo(400.0);
+    var resposta = horariosDe(arena, salao).getFirst();
+    assertThat(resposta).containsEntry("ocupado", false);
+    assertThat(quadrasDe(resposta))
+        .extracting(quadra -> quadra.get("id"))
+        .containsExactly(livre.toString());
+    assertThat(quadrasDe(resposta).getFirst()).containsEntry("preco", 400.0);
     ocupar(arena, livre, "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z");
-    assertThat(publica(arena, salao))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(true);
+    assertThat(horariosDe(arena, salao).getFirst()).containsEntry("ocupado", true);
   }
 
   @Test
@@ -351,33 +377,17 @@ class AgendaTests {
         .param("quadra", quadraExigida)
         .update();
 
-    var disponivel = publica(arena, salao);
-    assertThat(disponivel).hasStatus(HttpStatus.OK);
-    assertThat(disponivel).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(false);
-    assertThat(disponivel)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis")
-        .asArray()
-        .hasSize(1);
-    assertThat(disponivel)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis[0].id")
-        .isEqualTo(quadraExigida.toString());
+    var disponivel = horariosDe(arena, salao).getFirst();
+    assertThat(disponivel).containsEntry("ocupado", false);
+    assertThat(quadrasDe(disponivel))
+        .extracting(quadra -> quadra.get("id"))
+        .containsExactly(quadraExigida.toString());
 
     ocupar(arena, quadraExigida, "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z");
-    var indisponivel = publica(arena, salao);
-    assertThat(indisponivel).hasStatus(HttpStatus.OK);
-    assertThat(indisponivel).bodyJson().extractingPath("$.horarios[0].ocupado").isEqualTo(true);
-    assertThat(indisponivel)
-        .bodyJson()
-        .extractingPath("$.horarios[0].quadrasDisponiveis")
-        .asArray()
-        .isEmpty();
-    assertThat(publica(arena, outraQuadra))
-        .hasStatus(HttpStatus.OK)
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(false);
+    var indisponivel = horariosDe(arena, salao).getFirst();
+    assertThat(indisponivel).containsEntry("ocupado", true);
+    assertThat(quadrasDe(indisponivel)).isEmpty();
+    assertThat(horariosDe(arena, outraQuadra).getFirst()).containsEntry("ocupado", false);
   }
 
   @Test
@@ -419,20 +429,11 @@ class AgendaTests {
                 .content("{\"itens\":[\"" + item + "\"]}")
                 .exchange())
         .hasStatus(HttpStatus.NO_CONTENT);
-    assertThat(publica(arena, churrasqueira))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(false);
-    assertThat(publica(arena, quadra))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(true);
+    assertThat(horariosDe(arena, churrasqueira).getFirst()).containsEntry("ocupado", false);
+    assertThat(horariosDe(arena, quadra).getFirst()).containsEntry("ocupado", true);
     assertThat(mvc.post().uri("/api/painel/reservas/" + reserva + "/cancelar").exchange())
         .hasStatus(HttpStatus.NO_CONTENT);
-    assertThat(publica(arena, quadra))
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(false);
+    assertThat(horariosDe(arena, quadra).getFirst()).containsEntry("ocupado", false);
   }
 
   @Test
@@ -453,10 +454,6 @@ class AgendaTests {
         .param("ambiente", quadra)
         .param("item", item)
         .update();
-    assertThat(publica(arena, quadra))
-        .hasStatus(HttpStatus.OK)
-        .bodyJson()
-        .extractingPath("$.horarios[0].ocupado")
-        .isEqualTo(true);
+    assertThat(horariosDe(arena, quadra).getFirst()).containsEntry("ocupado", true);
   }
 }

@@ -8,6 +8,7 @@ import br.com.vksport.espaco.HorarioConsultado;
 import br.com.vksport.espaco.TipoDeAmbiente;
 import br.com.vksport.reserva.ConsultaDeOcupacoes;
 import br.com.vksport.reserva.OcupacaoConsultada;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,31 +22,34 @@ import org.springframework.transaction.annotation.Transactional;
 class AgendaService {
   private final ConsultaDoCatalogo catalogo;
   private final ConsultaDeOcupacoes ocupacoes;
+  private final Clock relogio;
 
-  AgendaService(ConsultaDoCatalogo catalogo, ConsultaDeOcupacoes ocupacoes) {
+  AgendaService(ConsultaDoCatalogo catalogo, ConsultaDeOcupacoes ocupacoes, Clock relogio) {
     this.catalogo = catalogo;
     this.ocupacoes = ocupacoes;
+    this.relogio = relogio;
   }
 
-  AgendaPublica publica(String slug, UUID ambienteId, LocalDate data) {
+  AgendaPublica publica(String slug, LocalDate data) {
     EspacoConsultado espaco =
         catalogo
             .buscarEspaco(slug)
             .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Espaço não encontrado."));
-    List<AmbienteConsultado> ambientes = catalogo.listarAmbientes(espaco.id());
-    AmbienteConsultado ambiente =
-        ambientes.stream()
-            .filter(a -> a.id().equals(ambienteId))
-            .findFirst()
-            .orElseThrow(() -> ErroDeNegocio.naoEncontrado("Ambiente não encontrado."));
-    var ocupadas = ocupacoesDoDia(espaco, data);
+    var ambientes = catalogo.listarAmbientes(espaco.id());
     var horarios = catalogo.listarHorariosAtivos(espaco.id());
+    var ocupadas = ocupacoesDoDia(espaco, data);
     return new AgendaPublica(
         data,
-        new AgendaPublica.Ambiente(
-            ambiente.id(), ambiente.nome(), ambiente.tipo(), ambiente.modalidade()),
-        horariosDoDia(horarios, ambiente.id(), data).stream()
-            .map(h -> horarioPublico(espaco, data, ambiente, h, ambientes, ocupadas))
+        ambientes.stream()
+            .map(a ->
+                new AgendaPublica.Ambiente(
+                    a.id(),
+                    a.nome(),
+                    a.tipo(),
+                    a.modalidade(),
+                    horariosDoDia(horarios, a.id(), data).stream()
+                        .map(h -> horarioPublico(espaco, data, a, h, ambientes, ocupadas))
+                        .toList()))
             .toList());
   }
 
@@ -131,7 +135,13 @@ class AgendaService {
       ocupado = ocupado || quadras.isEmpty();
     }
     return new AgendaPublica.Horario(
-        horario.id(), horario.inicio(), horario.fim(), ocupado, horario.preco(), quadras);
+        horario.id(),
+        horario.inicio(),
+        horario.fim(),
+        ocupado,
+        inicio.isBefore(relogio.instant()),
+        horario.preco(),
+        quadras);
   }
 
   private boolean ocupado(
