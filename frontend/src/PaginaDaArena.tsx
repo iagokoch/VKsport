@@ -2,9 +2,22 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
 import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
-import { buscarAgenda, buscarEspaco, ErroDaApi, type Espaco } from "./api";
+import {
+  type Agenda,
+  buscarAgenda,
+  buscarEspaco,
+  ErroDaApi,
+  type Espaco,
+} from "./api";
 import { proximosDias } from "./dias";
+import {
+  idsDosHorarios,
+  itensEscolhidos,
+  quadrasPrimeiro,
+  tocar,
+} from "./escolha";
 import { GradeDoDia } from "./GradeDoDia";
+import { ResumoDaEscolha } from "./ResumoDaEscolha";
 
 const DIAS_A_VISTA = 14;
 
@@ -46,6 +59,7 @@ function useAgora() {
 function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const dias = proximosDias(espaco.fuso, useAgora(), DIAS_A_VISTA);
   const [escolhida, setEscolhida] = useState(dias[0].data);
+  const [idsPorDia, setIdsPorDia] = useState<Record<string, string[]>>({});
   // O dia escolhido sai da lista quando a página fica aberta até ele passar.
   const { data } = dias.find((dia) => dia.data === escolhida) ?? dias[0];
   const agenda = useQuery({
@@ -84,10 +98,44 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
       {agenda.isError ? (
         <Falha consulta={agenda} />
       ) : agenda.data ? (
-        <GradeDoDia ambientes={espaco.ambientes} agenda={agenda.data} />
+        <Escolha
+          espaco={espaco}
+          agenda={agenda.data}
+          ids={idsPorDia[data] ?? []}
+          aoEscolher={(ids) => setIdsPorDia({ ...idsPorDia, [data]: ids })}
+        />
       ) : (
         <Carregando />
       )}
+    </>
+  );
+}
+
+function Escolha({
+  espaco,
+  agenda,
+  ids,
+  aoEscolher,
+}: {
+  espaco: Espaco;
+  agenda: Agenda;
+  ids: string[];
+  aoEscolher: (ids: string[]) => void;
+}) {
+  const ambientes = quadrasPrimeiro(espaco.ambientes);
+  const itens = itensEscolhidos(ids, ambientes, agenda);
+  return (
+    <>
+      <GradeDoDia
+        ambientes={ambientes}
+        agenda={agenda}
+        itens={itens}
+        aoTocar={(id) => aoEscolher(tocar(ids, id, ambientes, agenda))}
+      />
+      <ResumoDaEscolha
+        itens={itens}
+        perdeuHorario={idsDosHorarios(itens).length < ids.length}
+      />
     </>
   );
 }

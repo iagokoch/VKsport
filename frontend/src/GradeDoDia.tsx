@@ -1,7 +1,8 @@
 import type { Agenda, Ambiente, Horario } from "./api";
 import {
   horariosDe,
-  quadrasPrimeiro,
+  idsDosHorarios,
+  type ItemEscolhido,
   requisitoAtendido,
   vago,
 } from "./escolha";
@@ -38,31 +39,68 @@ function minutos(hora: string) {
   return horas * 60 + resto;
 }
 
+const FORMA =
+  "flex min-h-space-7 w-full flex-col items-center justify-center rounded-vk-full border border-vk-navy/20 px-space-1 tabular-nums dark:border-vk-white/25";
+const APAGADO =
+  "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75";
+const TOCAVEL =
+  "outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:focus-visible:shadow-vk-focus-dark";
+
+interface ItemDaGradeProps {
+  horario: Horario;
+  /** Falso quando nem escolhendo outro Ambiente dá para reservar este. */
+  temVaga: boolean;
+  /** O id do texto que diz o que escolher antes, se faltar. */
+  faltaEscolher: string | undefined;
+  tocavel: boolean;
+  escolhido: boolean;
+  aoTocar: () => void;
+}
+
 function ItemDaGrade({
   horario,
-  liberado,
-}: {
-  horario: Horario;
-  liberado: boolean;
-}) {
+  temVaga,
+  faltaEscolher,
+  tocavel,
+  escolhido,
+  aoTocar,
+}: ItemDaGradeProps) {
   // Um turno longo (churrasqueira, salão) ocupa a linha inteira e mostra até quando vai.
   const turno = minutos(horario.fim) - minutos(horario.inicio) > 60;
-  const disponivel = vago(horario) && liberado;
+  const disponivel = vago(horario) && temVaga;
   const situacao = horario.encerrado
     ? "Encerrado"
     : horario.ocupado
       ? "Ocupado"
       : "Indisponível";
-  return (
-    <li
-      className={`flex min-h-space-7 flex-col items-center justify-center rounded-vk-full border border-vk-navy/20 px-space-1 tabular-nums dark:border-vk-white/25 ${turno ? "col-span-full" : ""} ${disponivel ? "" : "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75"}`}
-    >
+  const conteudo = (
+    <>
       <span className="text-ui font-bold">
         {turno ? intervalo([horario]) : horario.inicio.slice(0, 5)}
       </span>
       <span className="text-caption">
         {disponivel ? preco(horario) : situacao}
       </span>
+    </>
+  );
+  return (
+    <li className={turno ? "col-span-full" : ""}>
+      {disponivel && tocavel ? (
+        <button
+          type="button"
+          aria-pressed={escolhido}
+          disabled={faltaEscolher !== undefined}
+          aria-describedby={faltaEscolher}
+          onClick={aoTocar}
+          className={`${FORMA} ${TOCAVEL} ${faltaEscolher ? APAGADO : ""}`}
+        >
+          {conteudo}
+        </button>
+      ) : (
+        <div className={`${FORMA} ${disponivel ? "" : APAGADO}`}>
+          {conteudo}
+        </div>
+      )}
     </li>
   );
 }
@@ -70,13 +108,20 @@ function ItemDaGrade({
 export function GradeDoDia({
   ambientes,
   agenda,
+  itens,
+  aoTocar,
 }: {
   ambientes: Ambiente[];
   agenda: Agenda;
+  itens: ItemEscolhido[];
+  aoTocar: (horarioId: string) => void;
 }) {
-  return quadrasPrimeiro(ambientes).map((ambiente) => {
+  const escolhidos = idsDosHorarios(itens);
+  const ambientesEscolhidos = itens.map(({ ambiente }) => ambiente);
+  return ambientes.map((ambiente) => {
     const horarios = horariosDe(ambiente, agenda);
-    const liberado = requisitoTemVaga(ambiente, ambientes, agenda);
+    const temVaga = requisitoTemVaga(ambiente, ambientes, agenda);
+    const idDoRequisito = `${ambiente.id}-requisito`;
     return (
       <section key={ambiente.id} aria-labelledby={ambiente.id}>
         <div className="mb-space-2 flex justify-between gap-space-2">
@@ -84,7 +129,10 @@ export function GradeDoDia({
             {ambiente.nome}
           </h2>
           {ambiente.requisitos.length > 0 && (
-            <p className="text-right text-caption text-vk-navy/75 dark:text-vk-white/75">
+            <p
+              id={idDoRequisito}
+              className="text-right text-caption text-vk-navy/75 dark:text-vk-white/75"
+            >
               junto com{" "}
               {ambiente.requisitos
                 .map(({ descricao }) => descricao)
@@ -100,7 +148,16 @@ export function GradeDoDia({
               <ItemDaGrade
                 key={horario.id}
                 horario={horario}
-                liberado={liberado}
+                temVaga={temVaga}
+                faltaEscolher={
+                  requisitoAtendido(ambiente, ambientesEscolhidos)
+                    ? undefined
+                    : idDoRequisito
+                }
+                // O salão ainda não tem como escolher a quadra que vai com ele.
+                tocavel={ambiente.tipo !== "SALAO"}
+                escolhido={escolhidos.includes(horario.id)}
+                aoTocar={() => aoTocar(horario.id)}
               />
             ))}
           </ul>

@@ -286,3 +286,117 @@ test("voltar a um dia já visto, com a API fora, não mostra a agenda antiga com
   fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
   expect(await screen.findByRole("status")).toBeDefined();
 });
+
+const NOITE_LIVRE = [
+  horario("18:00", "19:00", { ocupado: true }),
+  horario("19:00", "20:00"),
+  horario("20:00", "21:00"),
+];
+
+function botao(nome: RegExp) {
+  return screen.getByRole<HTMLButtonElement>("button", { name: nome });
+}
+
+function tocar(nome: RegExp) {
+  fireEvent.click(botao(nome));
+}
+
+async function escolha() {
+  const rodape = await screen.findByRole("region", { name: "Sua escolha" });
+  return rodape.textContent?.replace(/\s/g, " ");
+}
+
+const NADA_ESCOLHIDO = "Toque nos horários que você quer.";
+
+test("escolher horários seguidos mostra o intervalo e o total", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
+
+  tocar(/^19:00/);
+  tocar(/^20:00/);
+
+  expect(await escolha()).toContain("Society 1, 19:00 às 21:00R$ 180");
+  expect(await escolha()).toContain("TotalR$ 180");
+  expect(botao(/^19:00/).getAttribute("aria-pressed")).toBe("true");
+  expect(botao(/^20:00/).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a churrasqueira só libera depois da quadra dela", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  await escolha();
+  expect(botao(/^18:00 às 23:00/).disabled).toBe(true);
+
+  tocar(/^19:00/);
+  expect(botao(/^18:00 às 23:00/).disabled).toBe(false);
+  tocar(/^18:00 às 23:00/);
+  expect(await escolha()).toContain("Churrasqueira 1, 18:00 às 23:00R$ 80");
+  expect(await escolha()).toContain("TotalR$ 170");
+
+  tocar(/^19:00/);
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
+});
+
+test("a escolha fica no dia dela", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  await escolha();
+  tocar(/^19:00/);
+
+  tocar(/^Sex 1$/);
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
+
+  tocar(/^Hoje$/);
+  expect(await escolha()).toContain("Society 1, 19:00 às 20:00");
+});
+
+test("horário reservado por outra pessoa sai da escolha com aviso", async () => {
+  const AVISO =
+    "Um horário que você escolheu não está mais livre e saiu da lista.";
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  await escolha();
+  tocar(/^19:00/);
+  tocar(/^20:00/);
+
+  responder(() =>
+    agenda([
+      horario("19:00", "20:00"),
+      horario("20:00", "21:00", { ocupado: true }),
+      horario("21:00", "22:00"),
+    ]),
+  );
+  fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+
+  await screen.findByText(AVISO);
+  expect(await escolha()).toContain("Society 1, 19:00 às 20:00R$ 90");
+
+  tocar(/^21:00/);
+  expect(await escolha()).toContain("Society 1, 21:00 às 22:00");
+  expect(await escolha()).not.toContain(AVISO);
+});
+
+test("ocupado, encerrado e salão não são botões", async () => {
+  responder(() => agenda(LIVRE_OCUPADO_ENCERRADO));
+  abrir();
+  await escolha();
+
+  expect(screen.queryByRole("button", { name: /^17:00/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^18:00O/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^14:00/ })).toBeNull();
+  expect(botao(/^19:00/)).toBeDefined();
+});
+
+test("com a API fora, o rodapé some junto com a agenda", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  await escolha();
+  tocar(/^19:00/);
+
+  rede.mockResolvedValue(new Response(null, { status: 502 }));
+  tocar(/^Sex 1$/);
+
+  await screen.findByRole("button", { name: "Tentar de novo" });
+  expect(screen.queryByRole("region", { name: "Sua escolha" })).toBeNull();
+});
