@@ -272,3 +272,57 @@ test("muitos pedidos mostra o texto da API", async () => {
   expect(await screen.findByText("Tente de novo em instantes.")).toBeDefined();
   expect(await escolha()).toContain("Society 1, 19:00 às 21:00");
 });
+
+test("depois de reservar, mostra o que falta com o valor da API", async () => {
+  responder(
+    () => agenda(NOITE_LIVRE),
+    ESPACO,
+    // O preço mudou depois que a agenda foi aberta: vale o que a API gravou.
+    async () => Response.json({ valor: 200.5 }, { status: 201 }),
+  );
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+
+  const titulo = await screen.findByRole("heading", {
+    level: 1,
+    name: "Falta pagar para confirmar",
+  });
+  expect(document.activeElement).toBe(titulo);
+  expect(
+    screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent?.replace(/\s/g, " ")),
+  ).toEqual([
+    "✓Horário separadoquinta-feira, 31 de dezembroSociety 1, 19:00 às 21:00",
+    "2Pague R$ 200,50 à arenaA arena marca como paga quando receber.",
+  ]);
+  expect(screen.queryByRole("region", { name: "Sua escolha" })).toBeNull();
+});
+
+test("fazer outra reserva volta à agenda atualizada, sem a escolha anterior", async () => {
+  let horarios = NOITE_LIVRE;
+  responder(
+    () => agenda(horarios),
+    ESPACO,
+    async () => {
+      horarios = [horario("21:00", "22:00")];
+      return Response.json({ valor: 180 }, { status: 201 });
+    },
+  );
+  await escolherEReservar();
+  preencher();
+  confirmar();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Fazer outra reserva" }),
+  );
+
+  await screen.findByRole("button", { name: /^21:00/ });
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
+  tocar(/^21:00/);
+  tocar(/^Reservar$/);
+  expect(campo("Nome").value).toBe("Ana");
+  expect(campo("Aceito o aviso de privacidade").checked).toBe(false);
+});
