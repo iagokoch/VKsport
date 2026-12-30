@@ -46,7 +46,7 @@ function Pagina({
 }) {
   return (
     <main className="flex h-dvh flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto flex max-w-3xl flex-col gap-space-4 p-space-4">
           <picture className="self-start">
             <source media="(prefers-color-scheme: dark)" srcSet={logoBranca} />

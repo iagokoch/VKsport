@@ -12,7 +12,7 @@ export function ResumoDaEscolha({
     <section
       aria-label="Sua escolha"
       aria-live="polite"
-      className="max-h-[50dvh] shrink-0 overflow-y-auto border-t border-vk-navy/20 bg-vk-navy/5 dark:border-vk-white/25 dark:bg-vk-white/10"
+      className="max-h-[50dvh] shrink-0 overflow-y-auto border-t [scrollbar-gutter:stable] border-vk-navy/20 bg-vk-navy/5 dark:border-vk-white/25 dark:bg-vk-white/10"
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-space-2 px-space-4 py-space-3">
         {perdeuHorario && (
