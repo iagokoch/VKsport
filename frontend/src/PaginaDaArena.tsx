@@ -1,8 +1,11 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
 import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
 import { buscarAgenda, buscarEspaco, ErroDaApi, type Espaco } from "./api";
+import { Botao } from "./Botao";
+import type { Contato } from "./contato";
 import { proximosDias } from "./dias";
 import {
   idsDosHorarios,
@@ -10,10 +13,13 @@ import {
   quadrasPrimeiro,
   tocar,
 } from "./escolha";
+import { FormularioDaReserva } from "./FormularioDaReserva";
 import { GradeDoDia } from "./GradeDoDia";
 import { ResumoDaEscolha } from "./ResumoDaEscolha";
 
 const DIAS_A_VISTA = 14;
+const LISTA_MUDOU =
+  "Sua lista mudou: um horário que você escolheu não está mais livre.";
 
 export function PaginaDaArena({ slug }: { slug: string }) {
   const espaco = useQuery({
@@ -75,6 +81,14 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const dias = proximosDias(espaco.fuso, useAgora(), DIAS_A_VISTA);
   const [escolhida, setEscolhida] = useState(dias[0].data);
   const [idsPorDia, setIdsPorDia] = useState<Record<string, string[]>>({});
+  const [contato, setContato] = useState<Contato>({
+    nome: "",
+    whatsapp: "",
+    aceite: false,
+  });
+  const [aberto, setAberto] = useState(false);
+  const formulario = useRef<HTMLFormElement>(null);
+  const botaoDeReservar = useRef<HTMLButtonElement>(null);
   // O dia escolhido sai da lista quando a página fica aberta até ele passar.
   const { data } = dias.find((dia) => dia.data === escolhida) ?? dias[0];
   const agenda = useQuery({
@@ -92,8 +106,42 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
         doDia && (
           <ResumoDaEscolha
             itens={itens}
-            perdeuHorario={idsDosHorarios(itens).length < ids.length}
-          />
+            aviso={
+              idsDosHorarios(itens).length < ids.length ? LISTA_MUDOU : null
+            }
+            aberto={aberto && itens.length > 0}
+          >
+            {aberto ? (
+              <FormularioDaReserva
+                ref={formulario}
+                nomeDaArena={espaco.nome}
+                contato={contato}
+                aoMudar={setContato}
+                aoEnviar={() => {}}
+                aoVoltar={() => {
+                  flushSync(() => setAberto(false));
+                  botaoDeReservar.current?.focus();
+                }}
+              />
+            ) : (
+              <>
+                <p className="text-caption">
+                  Quer horários separados na mesma quadra? Faça uma reserva para
+                  cada um.
+                </p>
+                <Botao
+                  ref={botaoDeReservar}
+                  onClick={() => {
+                    flushSync(() => setAberto(true));
+                    // O formulário, e não o campo: o teclado do celular cobriria o resumo.
+                    formulario.current?.focus();
+                  }}
+                >
+                  Reservar
+                </Botao>
+              </>
+            )}
+          </ResumoDaEscolha>
         )
       }
     >
@@ -155,13 +203,7 @@ function Falha({ consulta }: { consulta: UseQueryResult }) {
   return (
     <div role="alert" className="flex flex-col items-start gap-space-3">
       <p>Não foi possível carregar os horários. Verifique sua conexão.</p>
-      <button
-        type="button"
-        onClick={() => consulta.refetch()}
-        className="min-h-touch-min rounded-vk-md bg-vk-lime px-space-5 text-ui text-vk-navy outline-none focus-visible:shadow-vk-focus-light dark:focus-visible:shadow-vk-focus-dark"
-      >
-        Tentar de novo
-      </button>
+      <Botao onClick={() => consulta.refetch()}>Tentar de novo</Botao>
     </div>
   );
 }
