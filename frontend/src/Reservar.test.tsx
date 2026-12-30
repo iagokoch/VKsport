@@ -56,6 +56,11 @@ test("Reservar abre o formulário, e voltar aos horários guarda o que foi digit
   expect(document.activeElement).toBe(
     screen.getByRole("form", { name: "Seus dados" }),
   );
+  // Quem escolheu o dia errado percebe antes de confirmar.
+  expect(await escolha()).toContain("quinta-feira, 31 de dezembro");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(campo("Nome").maxLength).toBe(100);
+  expect(campo("WhatsApp com DDD").maxLength).toBe(30);
   digitar("Nome", "Ana");
 
   tocar(/^Voltar aos horários$/);
@@ -109,7 +114,7 @@ test("o aviso de privacidade diz o nome da arena", async () => {
   await escolherEReservar();
 
   expect(screen.getByText("Ler o aviso")).toBeDefined();
-  expect(screen.getByText(/^A Arena Demo, que recebe a reserva/)).toBeDefined();
+  expect(screen.getByText(/^Arena Demo, que recebe a reserva/)).toBeDefined();
 });
 
 test("tocar na churrasqueira bloqueada não apaga o aviso de que a lista mudou", async () => {
@@ -132,7 +137,7 @@ test("tocar na churrasqueira bloqueada não apaga o aviso de que a lista mudou",
 });
 
 const SEM_RESPOSTA =
-  "A conexão falhou e não sabemos se a reserva foi feita. Se o horário aparecer como ocupado, fale com a arena antes de tentar de novo.";
+  "A conexão falhou e não sabemos se a reserva de quinta-feira, 31 de dezembro, foi feita (Society 1, 19:00 às 21:00). Se o horário aparecer como ocupado, fale com a arena antes de tentar de novo.";
 
 function recusar(status: number, detail: string) {
   return async () => Response.json({ status, detail }, { status });
@@ -281,9 +286,53 @@ test("sem resposta, avisa que a reserva pode ter sido feita, mesmo sem agenda", 
   expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
 });
 
+test("a dúvida sobre a reserva continua à vista ao trocar de dia e de horário", async () => {
+  const CAIU = "Esse horário acabou de ser reservado por outra pessoa.";
+  let horarios = NOITE_LIVRE;
+  let aoReservar = async (): Promise<Response> => {
+    // A API gravou, e a resposta se perdeu: o próprio horário volta ocupado.
+    horarios = [
+      horario("19:00", "20:00", { ocupado: true }),
+      horario("20:00", "21:00", { ocupado: true }),
+      horario("21:00", "22:00"),
+    ];
+    throw new TypeError("Failed to fetch");
+  };
+  responder(
+    () => agenda(horarios),
+    ESPACO,
+    () => aoReservar(),
+  );
+  await escolherEReservar();
+  preencher();
+  confirmar();
+  await screen.findByText(SEM_RESPOSTA);
+
+  tocar(/^Sex 1$/);
+  await screen.findByRole("button", { name: /^21:00/ });
+  tocar(/^Hoje$/);
+  expect(await escolha()).toContain(SEM_RESPOSTA);
+  expect(await escolha()).not.toContain("Sua lista mudou");
+
+  // Na nova tentativa, a recusa aparece junto: a "outra pessoa" pode ser ela mesma.
+  aoReservar = recusar(409, CAIU);
+  tocar(/^21:00/);
+  confirmar();
+  await screen.findByText(CAIU);
+  expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
+
+  aoReservar = async () => Response.json({ valor: 90 }, { status: 201 });
+  confirmar();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Fazer outra reserva" }),
+  );
+  await escolha();
+  expect(screen.queryByText(SEM_RESPOSTA)).toBeNull();
+});
+
 test("uma resposta que nunca chega não prende a tela", async () => {
   const prazo = new AbortController();
-  vi.spyOn(AbortSignal, "timeout").mockReturnValue(prazo.signal);
+  const limite = vi.spyOn(AbortSignal, "timeout").mockReturnValue(prazo.signal);
   responder(() => agenda(NOITE_LIVRE));
   await escolherEReservar();
   preencher();
@@ -300,6 +349,8 @@ test("uma resposta que nunca chega não prende a tela", async () => {
   confirmar();
   await screen.findByRole("button", { name: "Reservando…" });
 
+  expect(limite).toHaveBeenCalledWith(20_000);
+  expect(botao(/^Voltar aos horários$/)).toHaveProperty("disabled", true);
   prazo.abort();
 
   expect(await screen.findByText(SEM_RESPOSTA)).toBeDefined();
@@ -359,9 +410,10 @@ test("depois de reservar, mostra o que falta com o valor da API", async () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent?.replace(/\s/g, " ")),
   ).toEqual([
-    "✓Horário separadoquinta-feira, 31 de dezembroSociety 1, 19:00 às 21:00",
+    "✓Horário separadoArena Demoquinta-feira, 31 de dezembroSociety 1, 19:00 às 21:00",
     "2Pague R$ 200,50 à arenaA arena marca como paga quando receber.",
   ]);
+  expect(document.title).toBe("Arena Demo | VK Sports");
   expect(screen.queryByRole("region", { name: "Sua escolha" })).toBeNull();
 });
 

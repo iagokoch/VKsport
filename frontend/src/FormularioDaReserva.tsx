@@ -115,7 +115,7 @@ export function FormularioDaReserva({
       <Botao type="submit" aria-disabled={enviando}>
         {enviando ? "Reservando…" : "Confirmar reserva"}
       </Botao>
-      <Botao secundario onClick={aoVoltar}>
+      <Botao secundario disabled={enviando} onClick={aoVoltar}>
         Voltar aos horários
       </Botao>
     </form>
@@ -132,7 +132,7 @@ function CampoDeTexto({
       {/* O texto de 16 px evita que o iPhone amplie a página ao tocar no campo. */}
       <input
         {...resto}
-        className={`min-h-touch-min rounded-vk-md border border-vk-navy/20 bg-vk-white px-space-3 text-body dark:border-vk-white/25 dark:bg-vk-navy ${FOCO}`}
+        className={`min-h-touch-min rounded-vk-md border border-vk-navy/60 bg-vk-white px-space-3 text-body dark:border-vk-white/50 dark:bg-vk-navy ${FOCO}`}
       />
     </label>
   );

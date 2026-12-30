@@ -6,15 +6,16 @@ export interface Contato {
 
 export type Campo = keyof Contato;
 
-/** A mesma regra que o painel usa para abrir a conversa: sem o +, só número brasileiro com DDD. */
+const BRASILEIRO = /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/;
+
+/** Sem o +, só número brasileiro com DDD, com ou sem o 55, como o painel espera ao abrir a conversa. */
 function numeroCompleto(whatsapp: string) {
   const digitos = whatsapp.replace(/\D/g, "");
-  if (!whatsapp.trim().startsWith("+")) {
-    return /^(55)?\d{10,11}$/.test(digitos);
+  const semPais = digitos.replace(/^55/, "");
+  if (whatsapp.trim().startsWith("+")) {
+    return digitos === semPais ? digitos.length >= 8 : BRASILEIRO.test(semPais);
   }
-  return digitos.startsWith("55")
-    ? /^55\d{10,11}$/.test(digitos)
-    : digitos.length >= 8;
+  return BRASILEIRO.test(digitos) || BRASILEIRO.test(semPais);
 }
 
 /** O primeiro campo que impede a reserva, ou nulo se estiver tudo certo. */

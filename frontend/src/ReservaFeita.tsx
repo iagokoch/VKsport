@@ -4,11 +4,13 @@ import type { ItemEscolhido } from "./escolha";
 import { dataPorExtenso, intervalo, reais } from "./formato";
 
 export function ReservaFeita({
+  nomeDaArena,
   data,
   itens,
   valor,
   aoReservarOutra,
 }: {
+  nomeDaArena: string;
   data: string;
   itens: ItemEscolhido[];
   valor: number;
@@ -19,11 +21,13 @@ export function ReservaFeita({
   useEffect(() => titulo.current?.focus(), []);
   return (
     <>
+      <title>{`${nomeDaArena} | VK Sports`}</title>
       <h1 ref={titulo} tabIndex={-1} className="text-title-md outline-none">
         Falta pagar para confirmar
       </h1>
       <ol>
         <Passo marca="✓" feito titulo="Horário separado">
+          <p>{nomeDaArena}</p>
           <p>{dataPorExtenso(data)}</p>
           {itens.map(({ ambiente, horarios }) => (
             <p key={ambiente.id}>

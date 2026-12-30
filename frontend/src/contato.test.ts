@@ -17,7 +17,9 @@ test.each<[Partial<Contato>, string, string]>([
   [{ whatsapp: "11 95 95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
   // Com o +55 e sem o DDD, o painel abriria a conversa com outra pessoa.
   [{ whatsapp: "+55 95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
-  [{ whatsapp: "+1" }, "whatsapp", NUMERO_INCOMPLETO],
+  [{ whatsapp: "00 95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
+  [{ whatsapp: "11111111111" }, "whatsapp", NUMERO_INCOMPLETO],
+  [{ whatsapp: "+595 981" }, "whatsapp", NUMERO_INCOMPLETO],
   [
     { aceite: false },
     "aceite",
