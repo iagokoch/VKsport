@@ -265,3 +265,19 @@ test("trocar de dia com o aparelho sem rede mostra o aviso, e não um carregando
   fireEvent(window, new Event("online"));
   expect(await horariosDe("Society 1")).toHaveLength(3);
 });
+
+test("voltar a um dia já visto, com a API fora, não mostra a agenda antiga como se valesse", async () => {
+  responder(() => agenda(LIVRE_OCUPADO_ENCERRADO));
+  abrir();
+  await horariosDe("Society 1");
+  fireEvent.click(screen.getByRole("button", { name: "Sex 1" }));
+  await horariosDe("Society 1");
+  rede.mockResolvedValue(new Response(null, { status: 502 }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Hoje" }));
+
+  expect(
+    await screen.findByRole("button", { name: "Tentar de novo" }),
+  ).toBeDefined();
+  expect(screen.queryByRole("region", { name: "Society 1" })).toBeNull();
+});

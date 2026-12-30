@@ -59,7 +59,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
       <div
         role="group"
         aria-label="Dia"
-        className="-mx-space-4 flex gap-space-2 overflow-x-auto px-space-4 py-space-1 [scrollbar-width:none] sm:flex-wrap"
+        className="-mx-space-4 flex gap-space-2 scroll-px-space-4 overflow-x-auto px-space-4 py-space-1 [scrollbar-width:none] sm:flex-wrap"
       >
         {dias.map((dia) => (
           <button
@@ -67,16 +67,21 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             type="button"
             aria-pressed={dia.data === data}
             onClick={() => setEscolhida(dia.data)}
+            // O navegador não rola quando o botão já aparece em parte, e o foco ficaria cortado.
+            onFocus={(evento) =>
+              evento.currentTarget.scrollIntoView({ block: "nearest" })
+            }
             className="min-h-touch-min shrink-0 rounded-vk-full border border-vk-navy/20 px-space-4 text-ui outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:border-vk-white/25 dark:focus-visible:shadow-vk-focus-dark"
           >
             {dia.rotulo}
           </button>
         ))}
       </div>
-      {agenda.data ? (
-        <GradeDoDia ambientes={espaco.ambientes} agenda={agenda.data} />
-      ) : agenda.isError ? (
+      {/* O erro vem antes: uma agenda antiga mostraria livre um horário já ocupado. */}
+      {agenda.isError ? (
         <Falha tentarDeNovo={agenda.refetch} />
+      ) : agenda.data ? (
+        <GradeDoDia ambientes={espaco.ambientes} agenda={agenda.data} />
       ) : (
         <Carregando />
       )}
