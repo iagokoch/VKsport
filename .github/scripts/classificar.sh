@@ -29,6 +29,9 @@ while IFS= read -r arquivo; do
     # Um .sh dentro do backend também precisa de sh -n (job scripts), além da validação do backend.
     backend/*.sh) backend=true; scripts=true ;;
     backend/*) backend=true ;;
+    # Antes de *.sh e *.md: o Prettier do front confere também os .md dele.
+    frontend/*.sh) frontend=true; scripts=true ;;
+    frontend/*) frontend=true ;;
     scripts/*) scripts=true ;;
     # .gitattributes pode mudar o fim de linha dos scripts e do front; um .sh fora de scripts/ tem lugar desconhecido.
     .gitattributes) scripts=true; frontend=true ;;
@@ -36,7 +39,7 @@ while IFS= read -r arquivo; do
     # Só documentação e instruções dos agentes: nada a validar.
     *.md | LICENSE | agents/*) ;;
     # O front usa os tokens, as fontes e os logos da marca.
-    frontend/* | brand/*) frontend=true ;;
+    brand/*) frontend=true ;;
     # Configuração ou caminho desconhecido: valida o backend.
     *) backend=true ;;
   esac
