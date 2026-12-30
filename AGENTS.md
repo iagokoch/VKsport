@@ -46,7 +46,7 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 
 ## Escopo
 
-- Entra só o que a issue autorizada lista. O walking skeleton e o login do dono já estão na `main`. O front mostra a agenda do link público (`/{slug}`), ainda sem reservar; o balcão não tem tela. Pagamento, Plano e Pacote e vitrine ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
+- Entra só o que a issue autorizada lista. O walking skeleton e o login do dono já estão na `main`. O front mostra a agenda do link público (`/{slug}`) e deixa escolher os horários, ainda sem reservar; o balcão não tem tela. Pagamento, Plano e Pacote e vitrine ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
 - A reserva com vários Ambientes (churrasqueira com a quadra, salão com uma quadra) substitui o Ambiente composto da RN-33 nesses casos.
 - Itens marcados **(condicional)** na spec (grupo do mensalista, tardio, isenção, fila e oferta, reembolso automático) entram no V1, por último; se não couberem no prazo de março, passam para abril.
 - Onde a spec diz **premissa** ou a seção 8 traz pergunta em aberto, siga a premissa, registre no PR e deixe o Iago conferir.

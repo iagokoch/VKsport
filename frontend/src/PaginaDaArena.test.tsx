@@ -80,6 +80,10 @@ const LIVRE_OCUPADO_ENCERRADO = [
   horario("19:00", "20:00"),
 ];
 
+/** O jsdom não tem rolagem. */
+const rolar = vi.fn();
+Element.prototype.scrollIntoView = rolar;
+
 const rede = vi.fn<(url: string) => Promise<Response>>();
 
 function responder(porData: (data: string) => object, espaco: object = ESPACO) {
@@ -114,6 +118,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   rede.mockReset();
+  rolar.mockReset();
 });
 
 test("mostra todos os Ambientes com preço, ocupado e encerrado", async () => {
@@ -399,4 +404,20 @@ test("com a API fora, o rodapé some junto com a agenda", async () => {
 
   await screen.findByRole("button", { name: "Tentar de novo" });
   expect(screen.queryByRole("region", { name: "Sua escolha" })).toBeNull();
+});
+
+test("o horário tocado é trazido à vista depois que o rodapé cresce", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  abrir();
+  await escolha();
+  const rolados: unknown[] = [];
+  rolar.mockImplementation(function (this: Element) {
+    const rodape = screen.getByRole("region", { name: "Sua escolha" });
+    rolados.push([this, rodape.textContent?.includes("19:00 às 20:00")]);
+  });
+
+  tocar(/^19:00/);
+
+  expect(rolados).toEqual([[botao(/^19:00/), true]]);
+  expect(rolar).toHaveBeenCalledWith({ block: "nearest" });
 });

@@ -11,3 +11,10 @@
     @apply bg-vk-white font-sans text-vk-navy dark:bg-vk-navy dark:text-vk-white;
   }
 }
+
+@keyframes entrar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
