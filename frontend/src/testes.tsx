@@ -151,6 +151,7 @@ export function prepararTela() {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     rede.mockReset();
     rolar.mockReset();
   });
