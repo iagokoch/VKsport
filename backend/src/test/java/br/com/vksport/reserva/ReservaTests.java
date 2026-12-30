@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -236,6 +237,51 @@ class ReservaTests {
 
     assertThat(semNome).hasStatus(HttpStatus.BAD_REQUEST);
     assertThat(semWhatsapp).hasStatus(HttpStatus.BAD_REQUEST);
+  }
+
+  /** Os limites valem nos dois caminhos: o link público, sem login, e o balcão. */
+  @Test
+  void pedidoMalformadoOuGrandeDemaisDa400SemGravar() {
+    Arena painel = criarArenaDoPainel();
+    UUID quadra = criarQuadra(painel);
+    UUID horario = criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String item = item(quadra, horario);
+    String valido =
+        "{\"data\": \"%s\", \"nome\": \"Ana\", \"whatsapp\": \"+55 95 99999-0000\", \"itens\": [%s], \"paga\": true, \"aceitouAvisoDePrivacidade\": true}"
+            .formatted(TERCA, item);
+
+    for (String corpo :
+        List.of(
+            valido.replace(item, "null"),
+            valido.replace(item, String.join(",", Collections.nCopies(21, item))),
+            valido.replace("Ana", "A".repeat(101)),
+            valido.replace("+55 95 99999-0000", "9".repeat(31)))) {
+      assertThat(post(painel, corpo)).hasStatus(HttpStatus.BAD_REQUEST);
+      assertThat(lancar(corpo)).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+    assertThat(post(painel, valido.replace("Privacidade\": true", "Privacidade\": 1")))
+        .hasStatus(HttpStatus.BAD_REQUEST);
+    assertThat(lancar(valido.replace("paga\": true", "paga\": 1")))
+        .hasStatus(HttpStatus.BAD_REQUEST);
+    assertThat(contar("ocupacao WHERE ambiente_id = '" + quadra + "'")).isZero();
+  }
+
+  @Test
+  void mesmoHorarioDuasVezesNoPedidoNaoDizQueOutraPessoaReservou() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID dezenove = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID vinte = criarHorario(arena, quadra, TODOS_OS_DIAS, "20:00", "21:00", "100.00");
+
+    MvcTestResult resposta =
+        reservar(arena, TERCA, item(quadra, dezenove, vinte) + "," + item(quadra, vinte));
+
+    assertThat(resposta).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.detail")
+        .isEqualTo("O mesmo Horário aparece mais de uma vez no pedido.");
+    assertThat(contar("reserva WHERE espaco_id = '" + arena.id() + "'")).isZero();
   }
 
   @Test
@@ -991,6 +1037,29 @@ class ReservaTests {
 
     assertThat(gerarLink(idDaReserva(criada))).hasStatus(HttpStatus.NOT_FOUND);
     assertThat(consultar(tokenDe(criada))).hasStatus(HttpStatus.OK);
+  }
+
+  /** O Postgres detalha a linha recusada; a restrição temporária provoca essa recusa. */
+  @Test
+  void recusaDoBancoNaoLevaNomeNemWhatsappParaOLog(CapturedOutput saida) {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID horario = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    String corpo =
+        "{\"data\": \"%s\", \"nome\": \"Nome Sigiloso\", \"whatsapp\": \"95988887777\", \"itens\": [%s], \"aceitouAvisoDePrivacidade\": true}"
+            .formatted(TERCA, item(quadra, horario));
+    jdbcClient
+        .sql("ALTER TABLE reserva ADD CONSTRAINT so_do_teste CHECK (nome <> 'Nome Sigiloso')")
+        .update();
+    try {
+      assertThat(post(arena, corpo)).hasFailed();
+    } finally {
+      jdbcClient.sql("ALTER TABLE reserva DROP CONSTRAINT so_do_teste").update();
+    }
+
+    assertThat(saida)
+        .contains("violates check constraint \"so_do_teste\"")
+        .doesNotContain("Nome Sigiloso", "95988887777", "Failing row");
   }
 
   /** Em TRACE o Spring MVC escreve os argumentos e o corpo da resposta: o pior caso. */

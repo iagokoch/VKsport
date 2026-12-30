@@ -89,6 +89,7 @@ class ReservaService {
       StatusDaReserva status,
       OrigemDaReserva origem,
       Instant avisoAceitoEm) {
+    exigirHorariosSemRepeticao(nova.itens());
     List<AmbienteConsultado> ambientes =
         nova.itens().stream().map(item -> buscarAmbiente(espaco.id(), item.ambienteId())).toList();
     List<ItemValidado> validados = new ArrayList<>();
@@ -118,6 +119,14 @@ class ReservaService {
             .mapToObj(i -> criados.get(i).comId(reserva.getItens().get(i).getId()))
             .toList();
     return new ReservaCriada(reserva.getId(), valor, reserva.getStatus(), comIds, token);
+  }
+
+  /** Sem isto, o banco recusa o segundo e o erro diz que outra pessoa reservou. */
+  private void exigirHorariosSemRepeticao(List<ItemDaReserva> itens) {
+    List<UUID> horarioIds = itens.stream().flatMap(item -> item.horarioIds().stream()).toList();
+    if (horarioIds.stream().distinct().count() != horarioIds.size()) {
+      throw ErroDeNegocio.regraViolada("O mesmo Horário aparece mais de uma vez no pedido.");
+    }
   }
 
   @Transactional(readOnly = true)
