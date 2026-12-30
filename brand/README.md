@@ -8,7 +8,7 @@ Logos, ícones, fontes e tokens (cores, tipografia, espaçamento, raio e sombras
 - `tokens/tokens.json`: fonte da verdade dos tokens.
 - `tokens/tokens.css`: os mesmos tokens como variáveis CSS e classes de texto.
 - `tokens/tailwind.preset.cjs`: os mesmos tokens para o Tailwind 3.
-- `fonts/`: Inter (400, 500, 600, 700), Orbitron 700 e JetBrains Mono 400 em woff2, com `fonts.css`.
+- `fonts/`: Inter (400, 500, 600, 700), Orbitron 700 e JetBrains Mono 400 em woff2, com `fonts.css` e a licença (`OFL.txt`).
 - `logos/svg` e `logos/png`: logos vertical e horizontal (texto branco e navy), ícone e imagem para redes sociais (`og-image-1200x630.png`). Todos com fundo transparente, menos a imagem de redes.
 - `favicon/`: favicon (ico, svg, 16, 32, 48), apple-touch-icon, android-chrome 192 e 512 e ícone maskable.
 
