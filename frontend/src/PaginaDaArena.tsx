@@ -15,6 +15,7 @@ import {
 } from "./escolha";
 import { FormularioDaReserva } from "./FormularioDaReserva";
 import { GradeDoDia } from "./GradeDoDia";
+import { ReservaFeita } from "./ReservaFeita";
 import { ResumoDaEscolha } from "./ResumoDaEscolha";
 import { useReserva } from "./useReserva";
 
@@ -102,6 +103,24 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const ambientes = quadrasPrimeiro(espaco.ambientes);
   const ids = idsPorDia[data] ?? [];
   const itens = doDia ? itensEscolhidos(ids, ambientes, doDia) : [];
+  const { feita } = reserva;
+  if (feita) {
+    return (
+      <Pagina>
+        <ReservaFeita
+          data={feita.data}
+          itens={feita.itens}
+          valor={feita.valor}
+          aoReservarOutra={() => {
+            setIdsPorDia({ ...idsPorDia, [feita.data]: [] });
+            setContato({ ...contato, aceite: false });
+            setAberto(false);
+            reserva.recomecar();
+          }}
+        />
+      </Pagina>
+    );
+  }
   return (
     <Pagina
       rodape={

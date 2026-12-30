@@ -12,3 +12,13 @@ export function intervalo(horarios: Horario[]) {
   const fim = horarios[horarios.length - 1].fim.slice(0, 5);
   return `${inicio} às ${fim}`;
 }
+
+/** Como em "quinta-feira, 31 de dezembro". */
+export function dataPorExtenso(data: string) {
+  return new Date(data).toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+}

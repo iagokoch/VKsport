@@ -22,6 +22,8 @@ const AGENDA_CONTINUA_VALENDO = [400, 429];
 
 export function useReserva(slug: string) {
   const consultas = useQueryClient();
+  const atualizarAgenda = () =>
+    void consultas.invalidateQueries({ queryKey: ["agenda", slug] });
   const envio = useMutation({
     mutationFn: ({ data, itens, contato }: Pedido) =>
       criarReserva(slug, {
@@ -37,9 +39,10 @@ export function useReserva(slug: string) {
     onError: (erro) => {
       const status = recusa(erro)?.status;
       if (!status || !AGENDA_CONTINUA_VALENDO.includes(status)) {
-        void consultas.invalidateQueries({ queryKey: ["agenda", slug] });
+        atualizarAgenda();
       }
     },
+    onSuccess: atualizarAgenda,
   });
   return {
     enviar(pedido: Pedido) {
@@ -50,6 +53,15 @@ export function useReserva(slug: string) {
     },
     enviando: envio.isPending,
     erro: envio.error && (recusa(envio.error)?.detalhe ?? SEM_RESPOSTA),
+    feita:
+      envio.isSuccess && envio.variables
+        ? { ...envio.variables, valor: envio.data.valor }
+        : null,
+    /** Volta ao começo, com a agenda já sem o que foi reservado. */
+    recomecar() {
+      envio.reset();
+      atualizarAgenda();
+    },
     /** Não vale durante o envio, que perderia a resposta. */
     limparErro() {
       if (envio.isError) {
