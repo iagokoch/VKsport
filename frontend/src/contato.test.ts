@@ -15,6 +15,8 @@ test.each<[Partial<Contato>, string, string]>([
   [{ whatsapp: " " }, "whatsapp", "Preencha seu WhatsApp."],
   [{ whatsapp: "95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
   [{ whatsapp: "11 95 95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
+  // Com o +55 e sem o DDD, o painel abriria a conversa com outra pessoa.
+  [{ whatsapp: "+55 95555-0101" }, "whatsapp", NUMERO_INCOMPLETO],
   [{ whatsapp: "+1" }, "whatsapp", NUMERO_INCOMPLETO],
   [
     { aceite: false },
@@ -32,6 +34,7 @@ test.each([
   "(95) 95555-0101",
   "9532220101",
   "55 95 95555-0101",
+  "+55 95 95555-0101",
   "+595 981 555 010",
 ])("aceita %s", (whatsapp) => {
   expect(problemaDoContato({ ...VALIDO, whatsapp })).toBeNull();
