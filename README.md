@@ -7,7 +7,7 @@
 
 Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. A meta é que o horário só fique reservado depois de pago, com o dinheiro caindo direto na conta do dono da arena.
 
-> **Em construção.** Há uma API de reservas; a base do front existe, mas ainda não há telas de reserva nem pagamento. Não está pronto para uso em produção.
+> **Em construção.** Há uma API de reservas; o front já mostra a agenda do link público, mas ainda não reserva, e não há pagamento. Não está pronto para uso em produção.
 
 ## O que o sistema resolve
 
@@ -55,7 +55,7 @@ Tudo pela API:
 
 ```
 backend/    API em Spring Boot, em módulos: acesso, espaco, reserva, agenda, compartilhado
-frontend/   telas em React (por enquanto, só a base)
+frontend/   telas em React (por enquanto, a agenda do link público)
 deploy/     publicação em um servidor (Docker Compose e Caddy)
 brand/      identidade visual (logos, ícones, fontes, tokens de cor e tipografia)
 compose.yaml  Postgres 18 para desenvolvimento
@@ -92,6 +92,8 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
+Com a aplicação de demonstração no ar, a agenda da arena fica em `/arena-demo`.
+
 Para conferi-lo: `npm run lint`, `npm test` e `npm run build`.
 
 ## Roteiro
@@ -100,7 +102,7 @@ Para conferi-lo: `npm run lint`, `npm test` e `npm run build`.
 2. Módulo `espaco`: ambientes, modalidades, horários, preços, fuso — **pronto**
 3. Reserva com vários ambientes e a restrição contra reserva dupla — **pronto**
 4. Agenda pública e do balcão — **pronto** na API
-5. Frontend (React + TypeScript) — base **pronta**; seguem o link público e o balcão
+5. Frontend (React + TypeScript) — base e agenda do link público **prontas**; seguem reservar pelo link e o balcão
 6. Pagamento por Pix e pacote de mensalista
 
 ## Licença e marca
