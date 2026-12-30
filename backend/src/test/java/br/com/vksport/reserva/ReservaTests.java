@@ -267,6 +267,24 @@ class ReservaTests {
   }
 
   @Test
+  void mesmoHorarioDuasVezesNoPedidoNaoDizQueOutraPessoaReservou() {
+    Arena arena = criarArena("America/Sao_Paulo");
+    UUID quadra = criarQuadra(arena);
+    UUID dezenove = criarHorario(arena, quadra, TODOS_OS_DIAS, "19:00", "20:00", "100.00");
+    UUID vinte = criarHorario(arena, quadra, TODOS_OS_DIAS, "20:00", "21:00", "100.00");
+
+    MvcTestResult resposta =
+        reservar(arena, TERCA, item(quadra, dezenove, vinte) + "," + item(quadra, vinte));
+
+    assertThat(resposta).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(resposta)
+        .bodyJson()
+        .extractingPath("$.detail")
+        .isEqualTo("O mesmo Horário aparece mais de uma vez no pedido.");
+    assertThat(contar("reserva WHERE espaco_id = '" + arena.id() + "'")).isZero();
+  }
+
+  @Test
   void donoAprovaReservaDoPainelUmaSoVez() {
     Arena painel = criarArenaDoPainel();
     UUID quadra = criarQuadra(painel);
