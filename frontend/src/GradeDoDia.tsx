@@ -1,8 +1,11 @@
 import type { Agenda, Ambiente, Horario } from "./api";
-
-function vago(horario: Horario) {
-  return !horario.ocupado && !horario.encerrado;
-}
+import {
+  horariosDe,
+  quadrasPrimeiro,
+  requisitoAtendido,
+  vago,
+} from "./escolha";
+import { intervalo, reais } from "./formato";
 
 /**
  * A API diz se o Horário está livre, mas a churrasqueira só é reservada junto com a quadra dela: sem
@@ -13,30 +16,14 @@ function requisitoTemVaga(
   ambientes: Ambiente[],
   agenda: Agenda,
 ) {
-  if (ambiente.tipo === "SALAO" || ambiente.requisitos.length === 0) {
-    return true;
-  }
-  return ambientes.some(
-    (outro) =>
-      outro.id !== ambiente.id &&
-      ambiente.requisitos.some(
-        (requisito) =>
-          requisito.requerAmbienteId === outro.id ||
-          requisito.requerTipo === outro.tipo,
-      ) &&
-      horariosDe(outro, agenda).some(vago),
+  return (
+    ambiente.tipo === "SALAO" ||
+    requisitoAtendido(
+      ambiente,
+      ambientes.filter((outro) => horariosDe(outro, agenda).some(vago)),
+    )
   );
 }
-
-function horariosDe(ambiente: Ambiente, agenda: Agenda) {
-  return agenda.ambientes.find(({ id }) => id === ambiente.id)?.horarios ?? [];
-}
-
-const reais = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  trailingZeroDisplay: "stripIfInteger",
-});
 
 function preco(horario: Horario) {
   if (horario.preco !== null) {
@@ -58,8 +45,6 @@ function ItemDaGrade({
   horario: Horario;
   liberado: boolean;
 }) {
-  const inicio = horario.inicio.slice(0, 5);
-  const fim = horario.fim.slice(0, 5);
   // Um turno longo (churrasqueira, salão) ocupa a linha inteira e mostra até quando vai.
   const turno = minutos(horario.fim) - minutos(horario.inicio) > 60;
   const disponivel = vago(horario) && liberado;
@@ -73,7 +58,7 @@ function ItemDaGrade({
       className={`flex min-h-space-7 flex-col items-center justify-center rounded-vk-full border border-vk-navy/20 px-space-1 tabular-nums dark:border-vk-white/25 ${turno ? "col-span-full" : ""} ${disponivel ? "" : "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75"}`}
     >
       <span className="text-ui font-bold">
-        {turno ? `${inicio} às ${fim}` : inicio}
+        {turno ? intervalo([horario]) : horario.inicio.slice(0, 5)}
       </span>
       <span className="text-caption">
         {disponivel ? preco(horario) : situacao}
@@ -89,11 +74,7 @@ export function GradeDoDia({
   ambientes: Ambiente[];
   agenda: Agenda;
 }) {
-  // As quadras primeiro: os outros Ambientes dependem delas.
-  const quadrasPrimeiro = ambientes.toSorted(
-    (a, b) => Number(b.tipo === "QUADRA") - Number(a.tipo === "QUADRA"),
-  );
-  return quadrasPrimeiro.map((ambiente) => {
+  return quadrasPrimeiro(ambientes).map((ambiente) => {
     const horarios = horariosDe(ambiente, agenda);
     const liberado = requisitoTemVaga(ambiente, ambientes, agenda);
     return (
