@@ -7,7 +7,10 @@ export default defineConfig({
   plugins: [react()],
   css: { postcss: { plugins: [tailwindcss(), autoprefixer()] } },
   // A marca fica fora desta pasta; o resto do repositório não é servido em desenvolvimento.
-  server: { fs: { allow: [".", "../brand"] } },
+  server: {
+    fs: { allow: [".", "../brand"] },
+    proxy: { "/api": "http://localhost:8080" },
+  },
   // Com os globais, a Testing Library limpa a tela entre um teste e outro.
   test: { environment: "jsdom", globals: true },
 });
