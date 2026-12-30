@@ -299,7 +299,7 @@ const NOITE_LIVRE = [
 ];
 
 function botao(nome: RegExp) {
-  return screen.getByRole<HTMLButtonElement>("button", { name: nome });
+  return screen.getByRole("button", { name: nome });
 }
 
 function tocar(nome: RegExp) {
@@ -331,10 +331,19 @@ test("a churrasqueira só libera depois da quadra dela", async () => {
   responder(() => agenda(NOITE_LIVRE));
   abrir();
   await escolha();
-  expect(botao(/^18:00 às 23:00/).disabled).toBe(true);
+  const churrasqueira = botao(/^18:00 às 23:00/);
+  expect(churrasqueira.getAttribute("aria-disabled")).toBe("true");
+  // Quem usa leitor de tela ouve o motivo no próprio botão.
+  const motivo = churrasqueira.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(motivo)?.textContent).toBe(
+    "junto com Society 1",
+  );
+  tocar(/^18:00 às 23:00/);
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
 
   tocar(/^19:00/);
-  expect(botao(/^18:00 às 23:00/).disabled).toBe(false);
+  expect(churrasqueira.getAttribute("aria-disabled")).toBe("false");
+  expect(churrasqueira.getAttribute("aria-describedby")).toBeNull();
   tocar(/^18:00 às 23:00/);
   expect(await escolha()).toContain("Churrasqueira 1, 18:00 às 23:00R$ 80");
   expect(await escolha()).toContain("TotalR$ 170");
@@ -351,6 +360,7 @@ test("a escolha fica no dia dela", async () => {
 
   tocar(/^Sex 1$/);
   expect(await escolha()).toBe(NADA_ESCOLHIDO);
+  tocar(/^20:00/);
 
   tocar(/^Hoje$/);
   expect(await escolha()).toContain("Society 1, 19:00 às 20:00");
@@ -358,7 +368,7 @@ test("a escolha fica no dia dela", async () => {
 
 test("horário reservado por outra pessoa sai da escolha com aviso", async () => {
   const AVISO =
-    "Um horário que você escolheu não está mais livre e saiu da lista.";
+    "Sua lista mudou: um horário que você escolheu não está mais livre.";
   responder(() => agenda(NOITE_LIVRE));
   abrir();
   await escolha();
@@ -374,7 +384,8 @@ test("horário reservado por outra pessoa sai da escolha com aviso", async () =>
   );
   fireEvent(document, new Event("visibilitychange", { bubbles: true }));
 
-  await screen.findByText(AVISO);
+  const aviso = await screen.findByText(AVISO);
+  expect(aviso.closest("[aria-live=polite]")).not.toBeNull();
   expect(await escolha()).toContain("Society 1, 19:00 às 20:00R$ 90");
 
   tocar(/^21:00/);

@@ -17,7 +17,7 @@ export function ResumoDaEscolha({
       <div className="mx-auto flex max-w-3xl flex-col gap-space-2 px-space-4 py-space-3">
         {perdeuHorario && (
           <p className="text-ui font-bold">
-            Um horário que você escolheu não está mais livre e saiu da lista.
+            Sua lista mudou: um horário que você escolheu não está mais livre.
           </p>
         )}
         {itens.length === 0 ? (
