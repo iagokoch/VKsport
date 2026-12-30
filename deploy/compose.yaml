@@ -3,6 +3,8 @@ name: vksport-producao
 services:
   postgres:
     image: postgres:18
+    # Sem isto, o log do banco traz a linha recusada inteira, com nome e WhatsApp do jogador.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     restart: unless-stopped
     environment:
       POSTGRES_DB: vksport
