@@ -280,4 +280,9 @@ test("voltar a um dia já visto, com a API fora, não mostra a agenda antiga com
     await screen.findByRole("button", { name: "Tentar de novo" }),
   ).toBeDefined();
   expect(screen.queryByRole("region", { name: "Society 1" })).toBeNull();
+
+  // Enquanto tenta de novo, a tela diz que está buscando.
+  rede.mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+  expect(await screen.findByRole("status")).toBeDefined();
 });

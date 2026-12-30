@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
 import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
@@ -24,7 +24,7 @@ export function PaginaDaArena({ slug }: { slug: string }) {
       ) : espaco.error instanceof ErroDaApi && espaco.error.status === 404 ? (
         <p>Não encontramos essa arena. Confira o link ou peça outro a ela.</p>
       ) : espaco.isError ? (
-        <Falha tentarDeNovo={espaco.refetch} />
+        <Falha consulta={espaco} />
       ) : (
         <Carregando />
       )}
@@ -67,10 +67,13 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             type="button"
             aria-pressed={dia.data === data}
             onClick={() => setEscolhida(dia.data)}
-            // O navegador não rola quando o botão já aparece em parte, e o foco ficaria cortado.
-            onFocus={(evento) =>
-              evento.currentTarget.scrollIntoView({ block: "nearest" })
-            }
+            // No teclado, o navegador não rola o botão que já aparece em parte. No toque, rolar aqui
+            // tiraria o botão de baixo do dedo e o clique se perderia.
+            onFocus={({ currentTarget: botao }) => {
+              if (botao.matches(":focus-visible")) {
+                botao.scrollIntoView({ block: "nearest" });
+              }
+            }}
             className="min-h-touch-min shrink-0 rounded-vk-full border border-vk-navy/20 px-space-4 text-ui outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:border-vk-white/25 dark:focus-visible:shadow-vk-focus-dark"
           >
             {dia.rotulo}
@@ -79,7 +82,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
       </div>
       {/* O erro vem antes: uma agenda antiga mostraria livre um horário já ocupado. */}
       {agenda.isError ? (
-        <Falha tentarDeNovo={agenda.refetch} />
+        <Falha consulta={agenda} />
       ) : agenda.data ? (
         <GradeDoDia ambientes={espaco.ambientes} agenda={agenda.data} />
       ) : (
@@ -93,13 +96,16 @@ function Carregando() {
   return <p role="status">Carregando horários…</p>;
 }
 
-function Falha({ tentarDeNovo }: { tentarDeNovo: () => void }) {
+function Falha({ consulta }: { consulta: UseQueryResult }) {
+  if (consulta.isFetching) {
+    return <Carregando />;
+  }
   return (
     <div role="alert" className="flex flex-col items-start gap-space-3">
       <p>Não foi possível carregar os horários. Verifique sua conexão.</p>
       <button
         type="button"
-        onClick={() => tentarDeNovo()}
+        onClick={() => consulta.refetch()}
         className="min-h-touch-min rounded-vk-md bg-vk-lime px-space-5 text-ui text-vk-navy outline-none focus-visible:shadow-vk-focus-light dark:focus-visible:shadow-vk-focus-dark"
       >
         Tentar de novo
