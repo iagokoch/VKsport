@@ -16,6 +16,7 @@ import {
 import { FormularioDaReserva } from "./FormularioDaReserva";
 import { GradeDoDia } from "./GradeDoDia";
 import { ResumoDaEscolha } from "./ResumoDaEscolha";
+import { useReserva } from "./useReserva";
 
 const DIAS_A_VISTA = 14;
 const LISTA_MUDOU =
@@ -87,6 +88,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
     aceite: false,
   });
   const [aberto, setAberto] = useState(false);
+  const reserva = useReserva(slug);
   const formulario = useRef<HTMLFormElement>(null);
   const botaoDeReservar = useRef<HTMLButtonElement>(null);
   // O dia escolhido sai da lista quando a página fica aberta até ele passar.
@@ -107,7 +109,8 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           <ResumoDaEscolha
             itens={itens}
             aviso={
-              idsDosHorarios(itens).length < ids.length ? LISTA_MUDOU : null
+              reserva.erro ??
+              (idsDosHorarios(itens).length < ids.length ? LISTA_MUDOU : null)
             }
             aberto={aberto && itens.length > 0}
           >
@@ -117,7 +120,8 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
                 nomeDaArena={espaco.nome}
                 contato={contato}
                 aoMudar={setContato}
-                aoEnviar={() => {}}
+                enviando={reserva.enviando}
+                aoEnviar={() => reserva.enviar({ data, itens, contato })}
                 aoVoltar={() => {
                   flushSync(() => setAberto(false));
                   botaoDeReservar.current?.focus();
@@ -157,7 +161,10 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             key={dia.data}
             type="button"
             aria-pressed={dia.data === data}
-            onClick={() => setEscolhida(dia.data)}
+            onClick={() => {
+              reserva.limparErro();
+              setEscolhida(dia.data);
+            }}
             // No teclado, o navegador não rola o botão que já aparece em parte. No toque, rolar aqui
             // tiraria o botão de baixo do dedo e o clique se perderia.
             onFocus={({ currentTarget: botao }) => {
@@ -171,17 +178,23 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           </button>
         ))}
       </div>
+      {!doDia && reserva.erro && (
+        <p role="alert" className="text-ui font-bold">
+          {reserva.erro}
+        </p>
+      )}
       {doDia ? (
         <GradeDoDia
           ambientes={ambientes}
           agenda={doDia}
           itens={itens}
-          aoTocar={(id) =>
+          aoTocar={(id) => {
+            reserva.limparErro();
             setIdsPorDia({
               ...idsPorDia,
               [data]: tocar(ids, id, ambientes, doDia),
-            })
-          }
+            });
+          }}
         />
       ) : agenda.isError ? (
         <Falha consulta={agenda} />

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { type ItemEscolhido, total } from "./escolha";
 import { intervalo, reais } from "./formato";
 
@@ -14,6 +14,13 @@ export function ResumoDaEscolha({
   aberto: boolean;
   children: ReactNode;
 }) {
+  const textoDoAviso = useRef<HTMLParagraphElement>(null);
+  // Quem confirma está no fim do formulário, e o aviso aparece no começo.
+  useEffect(() => {
+    if (aviso) {
+      textoDoAviso.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [aviso]);
   return (
     <section
       aria-label="Sua escolha"
@@ -27,7 +34,11 @@ export function ResumoDaEscolha({
           aria-atomic="true"
           className="flex min-h-0 flex-col gap-space-2"
         >
-          {aviso && <p className="text-ui font-bold">{aviso}</p>}
+          {aviso && (
+            <p ref={textoDoAviso} className="text-ui font-bold">
+              {aviso}
+            </p>
+          )}
           {itens.length === 0 ? (
             <p className="text-ui">Toque nos horários que você quer.</p>
           ) : (

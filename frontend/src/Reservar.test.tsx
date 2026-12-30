@@ -1,10 +1,12 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   agenda,
   abrir,
   botao,
+  ESPACO,
   escolha,
+  NADA_ESCOLHIDO,
   horario,
   NOITE_LIVRE,
   prepararTela,
@@ -21,6 +23,12 @@ function campo(nome: string) {
 
 function digitar(nome: string, valor: string) {
   fireEvent.change(campo(nome), { target: { value: valor } });
+}
+
+function preencher() {
+  digitar("Nome", "Ana");
+  digitar("WhatsApp com DDD", "(95) 95555-0101");
+  fireEvent.click(campo("Aceito o aviso de privacidade"));
 }
 
 function confirmar() {
@@ -120,4 +128,147 @@ test("tocar na churrasqueira bloqueada não apaga o aviso de que a lista mudou",
   tocar(/^18:00 às 23:00/);
 
   expect(await escolha()).toContain("Sua lista mudou");
+});
+
+const SEM_RESPOSTA =
+  "A conexão falhou e não sabemos se a reserva foi feita. Se o horário aparecer como ocupado, fale com a arena antes de tentar de novo.";
+
+function recusar(status: number, detail: string) {
+  return async () => Response.json({ status, detail }, { status });
+}
+
+test("envia os horários escolhidos com os dados da pessoa", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  await escolherEReservar();
+  tocar(/^18:00 às 23:00/);
+  preencher();
+
+  confirmar();
+
+  await vi.waitFor(() => expect(pedidosDeReserva()).toHaveLength(1));
+  const [url, pedido] = pedidosDeReserva()[0];
+  expect(url).toBe("/api/publico/arena-demo/reservas");
+  expect(JSON.parse(String(pedido?.body))).toEqual({
+    data: "2026-12-31",
+    nome: "Ana",
+    whatsapp: "(95) 95555-0101",
+    aceitouAvisoDePrivacidade: true,
+    itens: [
+      { ambienteId: "society", horarioIds: ["19:0020:00", "20:0021:00"] },
+      { ambienteId: "churrasqueira", horarioIds: ["18:0023:00"] },
+    ],
+  });
+});
+
+test("dois toques em Confirmar fazem um pedido só", async () => {
+  responder(
+    () => agenda(NOITE_LIVRE),
+    ESPACO,
+    () => new Promise(() => {}),
+  );
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+  confirmar();
+  const enviando = await screen.findByRole("button", { name: "Reservando…" });
+  expect(enviando.getAttribute("aria-disabled")).toBe("true");
+  confirmar();
+
+  expect(pedidosDeReserva()).toHaveLength(1);
+});
+
+test("quando outra pessoa reserva antes, diz qual horário caiu e mantém o resto", async () => {
+  const CAIU =
+    "Society 1, das 20:00 às 21:00: esse horário acabou de ser reservado por outra pessoa.";
+  let horarios = NOITE_LIVRE;
+  responder(
+    () => agenda(horarios),
+    ESPACO,
+    async () => {
+      horarios = [
+        horario("19:00", "20:00"),
+        horario("20:00", "21:00", { ocupado: true }),
+      ];
+      return recusar(409, CAIU)();
+    },
+  );
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+
+  await screen.findByText(CAIU);
+  await vi.waitFor(async () =>
+    expect(await escolha()).toContain("Society 1, 19:00 às 20:00R$ 90"),
+  );
+  // Um aviso só para a mesma perda.
+  expect(await escolha()).not.toContain("Sua lista mudou");
+  expect(campo("Nome").value).toBe("Ana");
+  expect(campo("Aceito o aviso de privacidade").checked).toBe(true);
+
+  tocar(/^19:00/);
+  expect(await escolha()).not.toContain(CAIU);
+});
+
+test("perder o único horário mantém o motivo e os dados digitados", async () => {
+  let horarios = NOITE_LIVRE;
+  responder(
+    () => agenda(horarios),
+    ESPACO,
+    async () => {
+      horarios = [horario("21:00", "22:00")];
+      return recusar(409, "Esse horário acabou de ser reservado.")();
+    },
+  );
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+
+  await vi.waitFor(async () =>
+    expect(await escolha()).toBe(
+      `Esse horário acabou de ser reservado.${NADA_ESCOLHIDO}`,
+    ),
+  );
+  tocar(/^21:00/);
+  expect(campo("Nome").value).toBe("Ana");
+});
+
+test("sem resposta, avisa que a reserva pode ter sido feita, mesmo sem agenda", async () => {
+  responder(() => agenda(NOITE_LIVRE));
+  await escolherEReservar();
+  preencher();
+  rede.mockRejectedValue(new TypeError("Failed to fetch"));
+
+  confirmar();
+
+  // A atualização da agenda também falha, e o aviso não some com ela.
+  await screen.findByRole("button", { name: "Tentar de novo" });
+  expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
+});
+
+test("erro do servidor não garante que a reserva deixou de ser feita", async () => {
+  responder(() => agenda(NOITE_LIVRE), ESPACO, recusar(502, "Bad Gateway"));
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+
+  expect(await screen.findByText(SEM_RESPOSTA)).toBeDefined();
+});
+
+test("muitos pedidos mostra o texto da API", async () => {
+  responder(
+    () => agenda(NOITE_LIVRE),
+    ESPACO,
+    recusar(429, "Tente de novo em instantes."),
+  );
+  await escolherEReservar();
+  preencher();
+
+  confirmar();
+
+  expect(await screen.findByText("Tente de novo em instantes.")).toBeDefined();
+  expect(await escolha()).toContain("Society 1, 19:00 às 21:00");
 });
