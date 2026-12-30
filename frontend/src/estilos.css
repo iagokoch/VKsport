@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-vk-white font-sans text-vk-navy dark:bg-vk-navy dark:text-vk-white;
+  }
+}
