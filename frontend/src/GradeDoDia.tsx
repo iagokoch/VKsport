@@ -132,13 +132,13 @@ export function GradeDoDia({
     return (
       <section key={ambiente.id} aria-labelledby={ambiente.id}>
         <div className="mb-space-2 flex justify-between gap-space-2">
-          <h2 id={ambiente.id} className="text-ui">
+          <h2 id={ambiente.id} className="min-w-0 break-words text-ui">
             {ambiente.nome}
           </h2>
           {ambiente.requisitos.length > 0 && (
             <p
               id={idDoRequisito}
-              className="text-right text-caption text-vk-navy/75 dark:text-vk-white/75"
+              className="min-w-0 break-words text-right text-caption text-vk-navy/75 dark:text-vk-white/75"
             >
               junto com{" "}
               {ambiente.requisitos

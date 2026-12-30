@@ -323,6 +323,9 @@ test("escolher horários seguidos mostra o intervalo e o total", async () => {
 
   expect(await escolha()).toContain("Society 1, 19:00 às 21:00R$ 180");
   expect(await escolha()).toContain("TotalR$ 180");
+  // O leitor de tela ouve o resumo inteiro, e não só o número que mudou.
+  const lido = screen.getByText("Total").closest("[aria-live=polite]");
+  expect(lido?.getAttribute("aria-atomic")).toBe("true");
   expect(botao(/^19:00/).getAttribute("aria-pressed")).toBe("true");
   expect(botao(/^20:00/).getAttribute("aria-pressed")).toBe("true");
 });

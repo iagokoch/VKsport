@@ -90,6 +90,14 @@ test("o total soma os Horários de todos os itens", () => {
   expect(total(itens)).toBe(320);
 });
 
+test("o total mantém os centavos", () => {
+  const comCentavos: Agenda = {
+    ambientes: [{ id: "futsal", horarios: [horario("f19", 19, 20, 100.5)] }],
+  };
+
+  expect(total(itensEscolhidos(["f19"], ambientes, comCentavos))).toBe(100.5);
+});
+
 test("sai tudo o que dependia da quadra, mesmo por outro Ambiente", () => {
   const comPiscina: Ambiente[] = [
     {
