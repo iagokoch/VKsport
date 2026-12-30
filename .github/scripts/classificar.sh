@@ -1,17 +1,19 @@
 #!/bin/sh
-# Decide o que validar a partir dos arquivos alterados entre BASE e HEAD. Imprime backend=true|false e
-# scripts=true|false. Na dúvida (base desconhecida, diff vazio, erro do git, caminho desconhecido) valida.
+# Decide o que validar a partir dos arquivos alterados entre BASE e HEAD. Imprime backend, scripts e
+# frontend, cada um com true|false. Na dúvida (base desconhecida, diff vazio, erro do git, caminho desconhecido) valida.
 #   classificar.sh BASE HEAD
 set -u
 BASE=${1:-}
 HEAD_REF=${2:-HEAD}
 backend=false
 scripts=false
+frontend=false
 
 validar_tudo() {
   echo "classificar: $1; validando tudo" >&2
   echo "backend=true"
   echo "scripts=true"
+  echo "frontend=true"
   exit 0
 }
 
@@ -23,16 +25,18 @@ arquivos=$(git diff --name-only --no-renames -z "$BASE" "$HEAD_REF" | tr '\0' '\
 
 while IFS= read -r arquivo; do
   case "$arquivo" in
-    .github/*) backend=true; scripts=true ;;
+    .github/*) backend=true; scripts=true; frontend=true ;;
     # Um .sh dentro do backend também precisa de sh -n (job scripts), além da validação do backend.
     backend/*.sh) backend=true; scripts=true ;;
     backend/*) backend=true ;;
     scripts/*) scripts=true ;;
-    # .gitattributes pode mudar o fim de linha dos scripts; um .sh fora de scripts/ tem lugar desconhecido.
-    .gitattributes) scripts=true ;;
+    # .gitattributes pode mudar o fim de linha dos scripts e do front; um .sh fora de scripts/ tem lugar desconhecido.
+    .gitattributes) scripts=true; frontend=true ;;
     *.sh) backend=true; scripts=true ;;
-    # Só documentação, marca e instruções dos agentes: nada a validar.
-    *.md | brand/* | LICENSE | agents/*) ;;
+    # Só documentação e instruções dos agentes: nada a validar.
+    *.md | LICENSE | agents/*) ;;
+    # O front usa os tokens, as fontes e os logos da marca.
+    frontend/* | brand/*) frontend=true ;;
     # Configuração ou caminho desconhecido: valida o backend.
     *) backend=true ;;
   esac
@@ -41,3 +45,4 @@ $arquivos
 EOF2
 echo "backend=$backend"
 echo "scripts=$scripts"
+echo "frontend=$frontend"

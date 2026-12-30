@@ -1,7 +1,8 @@
 #!/bin/sh
 # Confere o que era necessário contra o que rodou. Um job pulado só é aceito quando `mudancas` disse que
 # ele não era necessário; sem a saída de `mudancas`, nada é tratado como "não necessário".
-# Ambiente: MUDANCAS, PRECISA_BACKEND, RESULTADO_BACKEND, PRECISA_SCRIPTS, RESULTADO_SCRIPTS.
+# Ambiente: MUDANCAS, PRECISA_BACKEND, RESULTADO_BACKEND, PRECISA_SCRIPTS, RESULTADO_SCRIPTS,
+# PRECISA_FRONTEND, RESULTADO_FRONTEND.
 set -u
 falhas=0
 tabela=$(mktemp)
@@ -22,6 +23,7 @@ if [ "${MUDANCAS:-}" != success ]; then
 fi
 conferir backend "${PRECISA_BACKEND:-}" "${RESULTADO_BACKEND:-}"
 conferir scripts "${PRECISA_SCRIPTS:-}" "${RESULTADO_SCRIPTS:-}"
+conferir frontend "${PRECISA_FRONTEND:-}" "${RESULTADO_FRONTEND:-}"
 
 {
   echo "### Resultado do CI"
