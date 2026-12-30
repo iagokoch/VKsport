@@ -13,8 +13,9 @@ Este arquivo vale para qualquer agente e fornecedor (Claude Code, Codex). O pape
 
 ## Stack e estrutura
 
-- Monorepo `VKsport` (repositório público no GitHub) com `backend/`, `deploy/` (publicação em servidor, ver `deploy/README.md`) e `brand/`. O `frontend/` (React + TypeScript) ainda não existe e vai consumir a API. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
+- Monorepo `VKsport` (repositório público no GitHub) com `backend/`, `frontend/`, `deploy/` (publicação em servidor, ver `deploy/README.md`) e `brand/`. Os documentos de negócio vivem em `docs/`, que é um clone de um repositório privado e fica fora do Git deste repositório.
 - Backend: Spring Boot 4.2, Java 21, Maven, monólito modular (módulos `acesso`, `espaco`, `reserva`, `agenda`, `compartilhado`), pacote base `br.com.vksport`. JPA/Hibernate só valida o esquema; quem cria o esquema são as migrações Flyway.
+- Front: React, TypeScript, Vite e Tailwind 3 com o preset de `brand/tokens/`. Fontes, logos e favicon são importados de `brand/`, sem cópia. Leia `brand/DESIGN.md` antes de mexer em tela. O TypeScript fica na 6 até o `typescript-eslint` aceitar a 7.
 - Banco: PostgreSQL 18 com `btree_gist`, migrações Flyway, ids `uuid` com `uuidv7()`. Testes contra Postgres real (Testcontainers).
 - Cada módulo expõe uma interface pública pequena e guarda o resto em pacotes internos.
 
@@ -41,11 +42,11 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 - Formatar o código: `sh ./mvnw spotless:apply`.
 - Postgres local: copie `.env.example` para `.env`, troque a senha e rode `docker compose up -d`. O banco sobe na porta 5433.
 - Aplicação para teste, dentro de `backend/`: `sh ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=demo`. Para testar o painel, defina antes `VKSPORT_DONO_EMAIL` e `VKSPORT_DONO_SENHA` no ambiente, com valores descartáveis que não são gravados em arquivo. Ao terminar, encerre também o processo Java que essa subida deixar na 8080 (acontece no Windows).
-- Front: ainda não existe. Proposta quando existir: `npm run lint && npm test`.
+- Front, dentro de `frontend/`: `npm ci --ignore-scripts` na primeira vez; `npm run lint` (formatação, regras e tipos), `npm test` e `npm run build` para conferir; `npm run format` para formatar; `npm run dev` para abrir.
 
 ## Escopo
 
-- Entra só o que a issue autorizada lista. O walking skeleton e o login do dono já estão na `main`. Pagamento, Plano e Pacote, vitrine e front ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
+- Entra só o que a issue autorizada lista. O walking skeleton e o login do dono já estão na `main`. O front tem só a base, sem nenhuma tela de reserva. Pagamento, Plano e Pacote e vitrine ainda não existem e seguem a ordem do escopo (seção 3). O WhatsApp automático está fora do V1; fica só o `wa.me` manual.
 - A reserva com vários Ambientes (churrasqueira com a quadra, salão com uma quadra) substitui o Ambiente composto da RN-33 nesses casos.
 - Itens marcados **(condicional)** na spec (grupo do mensalista, tardio, isenção, fila e oferta, reembolso automático) entram no V1, por último; se não couberem no prazo de março, passam para abril.
 - Onde a spec diz **premissa** ou a seção 8 traz pergunta em aberto, siga a premissa, registre no PR e deixe o Iago conferir.
