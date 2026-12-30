@@ -157,7 +157,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
                   onClick={() => {
                     flushSync(() => setAberto(true));
                     // O formulário, e não o campo: o teclado do celular cobriria o resumo.
-                    formulario.current?.focus();
+                    formulario.current?.focus({ preventScroll: true });
                   }}
                 >
                   Reservar
