@@ -76,6 +76,9 @@ export function buscarAgenda(slug: string, data: string) {
   return buscar<Agenda>(`${encodeURIComponent(slug)}/agenda?data=${data}`);
 }
 
+/** Em rede ruim, a resposta pode nunca chegar; melhor avisar do que prender a tela. */
+const PRAZO_DA_RESERVA = 20_000;
+
 export async function criarReserva(slug: string, reserva: NovaReserva) {
   const resposta = await fetch(
     `/api/publico/${encodeURIComponent(slug)}/reservas`,
@@ -83,6 +86,7 @@ export async function criarReserva(slug: string, reserva: NovaReserva) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(reserva),
+      signal: AbortSignal.timeout(PRAZO_DA_RESERVA),
     },
   );
   return ler<ReservaCriada>(resposta);

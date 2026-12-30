@@ -248,6 +248,31 @@ test("sem resposta, avisa que a reserva pode ter sido feita, mesmo sem agenda", 
   expect(screen.getByText(SEM_RESPOSTA)).toBeDefined();
 });
 
+test("uma resposta que nunca chega não prende a tela", async () => {
+  const prazo = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(prazo.signal);
+  responder(() => agenda(NOITE_LIVRE));
+  await escolherEReservar();
+  preencher();
+  const atender = rede.getMockImplementation()!;
+  rede.mockImplementation((url, pedido) =>
+    pedido?.method === "POST"
+      ? new Promise((_, recusar) =>
+          pedido.signal?.addEventListener("abort", () =>
+            recusar(new DOMException("Prazo", "TimeoutError")),
+          ),
+        )
+      : atender(url, pedido),
+  );
+  confirmar();
+  await screen.findByRole("button", { name: "Reservando…" });
+
+  prazo.abort();
+
+  expect(await screen.findByText(SEM_RESPOSTA)).toBeDefined();
+  expect(botao(/^Confirmar reserva$/)).toBeDefined();
+});
+
 test("erro do servidor não garante que a reserva deixou de ser feita", async () => {
   responder(() => agenda(NOITE_LIVRE), ESPACO, recusar(502, "Bad Gateway"));
   await escolherEReservar();
