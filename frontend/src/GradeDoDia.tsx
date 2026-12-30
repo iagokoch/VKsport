@@ -70,7 +70,7 @@ function ItemDaGrade({
       : "Indisponível";
   return (
     <li
-      className={`flex min-h-[52px] flex-col items-center justify-center rounded-vk-full border border-vk-navy/20 px-space-1 tabular-nums dark:border-vk-white/25 ${turno ? "col-span-full" : ""} ${disponivel ? "" : "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75"}`}
+      className={`flex min-h-space-7 flex-col items-center justify-center rounded-vk-full border border-vk-navy/20 px-space-1 tabular-nums dark:border-vk-white/25 ${turno ? "col-span-full" : ""} ${disponivel ? "" : "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75"}`}
     >
       <span className="text-ui font-bold">
         {turno ? `${inicio} às ${fim}` : inicio}

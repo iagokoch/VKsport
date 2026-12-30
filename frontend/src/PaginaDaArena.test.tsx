@@ -82,10 +82,10 @@ const LIVRE_OCUPADO_ENCERRADO = [
 
 const rede = vi.fn<(url: string) => Promise<Response>>();
 
-function responder(porData: (data: string) => object) {
+function responder(porData: (data: string) => object, espaco: object = ESPACO) {
   rede.mockImplementation(async (url) => {
     const data = new URL(url, "http://teste").searchParams.get("data");
-    return Response.json(data ? porData(data) : ESPACO);
+    return Response.json(data ? porData(data) : espaco);
   });
 }
 
@@ -165,18 +165,63 @@ test("começa pelo dia de hoje no fuso da arena e busca o dia escolhido", async 
   expect(hoje.getAttribute("aria-pressed")).toBe("false");
 });
 
-test("a churrasqueira fica indisponível quando a quadra dela não tem mais vaga no dia", async () => {
-  responder(() =>
-    agenda([
+test.each([
+  { exige: "a quadra dela", requerAmbienteId: SOCIETY, requerTipo: null },
+  { exige: "qualquer quadra", requerAmbienteId: null, requerTipo: "QUADRA" },
+])(
+  "a churrasqueira que exige $exige só aparece livre se houver vaga",
+  async (requisito) => {
+    const lotada = [
       horario("17:00", "18:00", { encerrado: true }),
       horario("18:00", "19:00", { ocupado: true }),
-    ]),
-  );
-  abrir();
+    ];
+    const espaco = {
+      ...ESPACO,
+      ambientes: ESPACO.ambientes.map((ambiente) =>
+        ambiente.id === "churrasqueira"
+          ? { ...ambiente, requisitos: [requisito] }
+          : ambiente,
+      ),
+    };
+    responder(
+      (data) =>
+        agenda(data === "2026-12-31" ? lotada : LIVRE_OCUPADO_ENCERRADO),
+      espaco,
+    );
+    abrir();
 
-  expect(await horariosDe("Churrasqueira 1")).toEqual([
-    "18:00 às 23:00Indisponível",
-  ]);
+    expect(await horariosDe("Churrasqueira 1")).toEqual([
+      "18:00 às 23:00Indisponível",
+    ]);
+    // No salão quem faz essa conta é a API, que o devolveu livre.
+    expect(await horariosDe("Salão")).toEqual([
+      "14:00 às 22:00a partir de R$ 350,50",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sex 1" }));
+    expect(await horariosDe("Churrasqueira 1")).toEqual([
+      "18:00 às 23:00R$ 80",
+    ]);
+  },
+);
+
+test("ao voltar à página no dia seguinte, hoje passa a ser o novo dia", async () => {
+  responder(() => agenda(LIVRE_OCUPADO_ENCERRADO));
+  abrir();
+  await horariosDe("Society 1");
+
+  vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+  fireEvent(document, new Event("visibilitychange"));
+
+  await vi.waitFor(() =>
+    expect(rede).toHaveBeenLastCalledWith(
+      "/api/publico/arena-demo/agenda?data=2027-01-01",
+    ),
+  );
+  expect(
+    screen.getByRole("button", { name: "Hoje" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(screen.queryByRole("button", { name: "Sex 1" })).toBeNull();
 });
 
 test("link de arena que não existe explica o que fazer", async () => {
@@ -200,4 +245,23 @@ test("sem conexão, dá para tentar de novo", async () => {
   expect(
     await screen.findByRole("heading", { level: 1, name: "Arena Demo" }),
   ).toBeDefined();
+});
+
+test("trocar de dia com o aparelho sem rede mostra o aviso, e não um carregando sem fim", async () => {
+  responder(() => agenda(LIVRE_OCUPADO_ENCERRADO));
+  abrir();
+  await horariosDe("Society 1");
+  rede.mockRejectedValue(new TypeError("Failed to fetch"));
+  fireEvent(window, new Event("offline"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Sex 1" }));
+
+  expect(
+    await screen.findByRole("button", { name: "Tentar de novo" }),
+  ).toBeDefined();
+
+  // Quando a rede volta, a agenda aparece sem ninguém tocar em nada.
+  responder(() => agenda(LIVRE_OCUPADO_ENCERRADO));
+  fireEvent(window, new Event("online"));
+  expect(await horariosDe("Society 1")).toHaveLength(3);
 });

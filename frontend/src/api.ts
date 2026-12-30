@@ -56,7 +56,18 @@ export function buscarAgenda(slug: string, data: string) {
   return buscar<Agenda>(`${encodeURIComponent(slug)}/agenda?data=${data}`);
 }
 
-/** Sem novas tentativas escondidas: quem espera vê logo o erro e o botão de tentar de novo. */
+/**
+ * Sem novas tentativas escondidas nem pausa quando o aparelho fica sem rede: quem espera vê logo o
+ * erro e o botão de tentar de novo.
+ */
 export function criarClienteDeConsultas() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        networkMode: "always",
+        refetchOnReconnect: true,
+      },
+    },
+  });
 }
