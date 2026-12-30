@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
 import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
 import { buscarAgenda, buscarEspaco, ErroDaApi, type Espaco } from "./api";
@@ -32,11 +32,22 @@ export function PaginaDaArena({ slug }: { slug: string }) {
   );
 }
 
+/** Atualiza quando a pessoa volta à página, que pode ter ficado aberta de um dia para o outro. */
+function useAgora() {
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => {
+    const atualizar = () => setAgora(new Date());
+    document.addEventListener("visibilitychange", atualizar);
+    return () => document.removeEventListener("visibilitychange", atualizar);
+  }, []);
+  return agora;
+}
+
 function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
-  const [dias] = useState(() =>
-    proximosDias(espaco.fuso, new Date(), DIAS_A_VISTA),
-  );
-  const [data, setData] = useState(dias[0].data);
+  const dias = proximosDias(espaco.fuso, useAgora(), DIAS_A_VISTA);
+  const [escolhida, setEscolhida] = useState(dias[0].data);
+  // O dia escolhido sai da lista quando a página fica aberta até ele passar.
+  const { data } = dias.find((dia) => dia.data === escolhida) ?? dias[0];
   const agenda = useQuery({
     queryKey: ["agenda", slug, data],
     queryFn: () => buscarAgenda(slug, data),
@@ -55,7 +66,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             key={dia.data}
             type="button"
             aria-pressed={dia.data === data}
-            onClick={() => setData(dia.data)}
+            onClick={() => setEscolhida(dia.data)}
             className="min-h-touch-min shrink-0 rounded-vk-full border border-vk-navy/20 px-space-4 text-ui outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:border-vk-white/25 dark:focus-visible:shadow-vk-focus-dark"
           >
             {dia.rotulo}
