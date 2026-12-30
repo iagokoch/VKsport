@@ -61,6 +61,12 @@ Rode estes depois de qualquer mudança, antes de considerar a tarefa terminada. 
 - O implementador avalia os achados, faz as correções necessárias e repete as verificações. Só depois o mesmo PR passa de draft para pronto.
 - Um Reviewer independente revisa o resultado final e o CI do SHA exato. Somente ele faz o merge autorizado, seguindo `agents/reviewer.md`.
 
+### Comparativo e telas
+
+- Todo PR que muda comportamento traz o antes e o depois, medidos: resposta da API, tempo ou captura de tela.
+- Antes do código de uma tela, o Iago escolhe o desenho: em tela existente, mostre a atual e 2 opções; em tela nova, 3 opções. Cada opção segue um caminho distinto, e não uma variação de cor.
+- Antes de abrir o PR de uma tela, abra-a no navegador em 360 px e no desktop, use-a e anexe as capturas.
+
 ### Squad (plugin do Claude Code)
 
 - `/squad:issue N` leva uma issue até o PR com analista, dev, QA e reviewer; a configuração está em `.squad/config.json`.
