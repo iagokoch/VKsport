@@ -993,7 +993,6 @@ class ReservaTests {
     assertThat(consultar(tokenDe(criada))).hasStatus(HttpStatus.OK);
   }
 
-  /** Em TRACE o Spring MVC escreve os argumentos e o corpo da resposta: o pior caso. */
   /** O Postgres detalha a linha recusada; a restrição temporária provoca essa recusa. */
   @Test
   void recusaDoBancoNaoLevaNomeNemWhatsappParaOLog(CapturedOutput saida) {
@@ -1014,9 +1013,10 @@ class ReservaTests {
 
     assertThat(saida)
         .contains("violates check constraint \"so_do_teste\"")
-        .doesNotContain("Nome Sigiloso", "95988887777");
+        .doesNotContain("Nome Sigiloso", "95988887777", "Failing row");
   }
 
+  /** Em TRACE o Spring MVC escreve os argumentos e o corpo da resposta: o pior caso. */
   @Test
   void oTokenNaoSaiNoLog(CapturedOutput saida) {
     Arena painel = criarArenaDoPainel();
