@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import type { Agenda, Ambiente, Horario } from "./api";
 import {
   horariosDe,
@@ -44,7 +45,7 @@ const FORMA =
 const APAGADO =
   "bg-vk-navy/5 text-vk-navy/75 dark:bg-vk-white/10 dark:text-vk-white/75";
 const TOCAVEL =
-  "outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:focus-visible:shadow-vk-focus-dark";
+  "scroll-my-space-2 outline-none focus-visible:shadow-vk-focus-light aria-pressed:border-vk-lime aria-pressed:bg-vk-lime aria-pressed:text-vk-navy dark:focus-visible:shadow-vk-focus-dark";
 
 interface ItemDaGradeProps {
   horario: Horario;
@@ -91,7 +92,11 @@ function ItemDaGrade({
           aria-pressed={escolhido}
           disabled={faltaEscolher !== undefined}
           aria-describedby={faltaEscolher}
-          onClick={aoTocar}
+          onClick={({ currentTarget: botao }) => {
+            // O rodapé cresce com a escolha; só depois disso dá para saber se ele tirou o botão da vista.
+            flushSync(aoTocar);
+            botao.scrollIntoView({ block: "nearest" });
+          }}
           className={`${FORMA} ${TOCAVEL} ${faltaEscolher ? APAGADO : ""}`}
         >
           {conteudo}

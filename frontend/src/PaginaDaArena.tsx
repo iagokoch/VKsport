@@ -1,14 +1,8 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
 import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
-import {
-  type Agenda,
-  buscarAgenda,
-  buscarEspaco,
-  ErroDaApi,
-  type Espaco,
-} from "./api";
+import { buscarAgenda, buscarEspaco, ErroDaApi, type Espaco } from "./api";
 import { proximosDias } from "./dias";
 import {
   idsDosHorarios,
@@ -26,21 +20,42 @@ export function PaginaDaArena({ slug }: { slug: string }) {
     queryKey: ["espaco", slug],
     queryFn: () => buscarEspaco(slug),
   });
+  if (espaco.data) {
+    return <AgendaDaArena slug={slug} espaco={espaco.data} />;
+  }
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-space-4 p-space-4">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcSet={logoBranca} />
-        <img src={logoNavy} alt="VK Sports" className="h-8" />
-      </picture>
-      {espaco.data ? (
-        <AgendaDaArena slug={slug} espaco={espaco.data} />
-      ) : espaco.error instanceof ErroDaApi && espaco.error.status === 404 ? (
+    <Pagina>
+      {espaco.error instanceof ErroDaApi && espaco.error.status === 404 ? (
         <p>Não encontramos essa arena. Confira o link ou peça outro a ela.</p>
       ) : espaco.isError ? (
         <Falha consulta={espaco} />
       ) : (
         <Carregando />
       )}
+    </Pagina>
+  );
+}
+
+/** O conteúdo rola acima do rodapé, que assim nunca cobre um horário nem o foco do teclado. */
+function Pagina({
+  children,
+  rodape,
+}: {
+  children: ReactNode;
+  rodape?: ReactNode;
+}) {
+  return (
+    <main className="flex h-dvh flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-3xl flex-col gap-space-4 p-space-4">
+          <picture className="self-start">
+            <source media="(prefers-color-scheme: dark)" srcSet={logoBranca} />
+            <img src={logoNavy} alt="VK Sports" className="h-8" />
+          </picture>
+          {children}
+        </div>
+      </div>
+      {rodape}
     </main>
   );
 }
@@ -66,8 +81,22 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
     queryKey: ["agenda", slug, data],
     queryFn: () => buscarAgenda(slug, data),
   });
+  // O erro vem antes: uma agenda antiga mostraria livre um horário já ocupado.
+  const doDia = agenda.isError ? undefined : agenda.data;
+  const ambientes = quadrasPrimeiro(espaco.ambientes);
+  const ids = idsPorDia[data] ?? [];
+  const itens = doDia ? itensEscolhidos(ids, ambientes, doDia) : [];
   return (
-    <>
+    <Pagina
+      rodape={
+        doDia && (
+          <ResumoDaEscolha
+            itens={itens}
+            perdeuHorario={idsDosHorarios(itens).length < ids.length}
+          />
+        )
+      }
+    >
       <title>{`${espaco.nome} | VK Sports`}</title>
       <h1 className="text-title-md">{espaco.nome}</h1>
       <div
@@ -94,49 +123,24 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           </button>
         ))}
       </div>
-      {/* O erro vem antes: uma agenda antiga mostraria livre um horário já ocupado. */}
-      {agenda.isError ? (
-        <Falha consulta={agenda} />
-      ) : agenda.data ? (
-        <Escolha
-          espaco={espaco}
-          agenda={agenda.data}
-          ids={idsPorDia[data] ?? []}
-          aoEscolher={(ids) => setIdsPorDia({ ...idsPorDia, [data]: ids })}
+      {doDia ? (
+        <GradeDoDia
+          ambientes={ambientes}
+          agenda={doDia}
+          itens={itens}
+          aoTocar={(id) =>
+            setIdsPorDia({
+              ...idsPorDia,
+              [data]: tocar(ids, id, ambientes, doDia),
+            })
+          }
         />
+      ) : agenda.isError ? (
+        <Falha consulta={agenda} />
       ) : (
         <Carregando />
       )}
-    </>
-  );
-}
-
-function Escolha({
-  espaco,
-  agenda,
-  ids,
-  aoEscolher,
-}: {
-  espaco: Espaco;
-  agenda: Agenda;
-  ids: string[];
-  aoEscolher: (ids: string[]) => void;
-}) {
-  const ambientes = quadrasPrimeiro(espaco.ambientes);
-  const itens = itensEscolhidos(ids, ambientes, agenda);
-  return (
-    <>
-      <GradeDoDia
-        ambientes={ambientes}
-        agenda={agenda}
-        itens={itens}
-        aoTocar={(id) => aoEscolher(tocar(ids, id, ambientes, agenda))}
-      />
-      <ResumoDaEscolha
-        itens={itens}
-        perdeuHorario={idsDosHorarios(itens).length < ids.length}
-      />
-    </>
+    </Pagina>
   );
 }
 
