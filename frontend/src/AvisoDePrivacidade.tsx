@@ -3,7 +3,7 @@ export function AvisoDePrivacidade({ nomeDaArena }: { nomeDaArena: string }) {
   const partes = [
     [
       "Quem usa seus dados",
-      `A ${nomeDaArena}, que recebe a reserva, e o VK Sports, que fornece este sistema à arena.`,
+      `${nomeDaArena}, que recebe a reserva, e VK Sports, que fornece este sistema à arena.`,
     ],
     ["O que pedimos", "Seu nome e seu WhatsApp."],
     [

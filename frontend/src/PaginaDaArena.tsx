@@ -115,6 +115,9 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const itens =
     enviando?.itens ?? (doDia ? itensEscolhidos(ids, ambientes, doDia) : []);
   const listaMudou = !enviando && idsDosHorarios(itens).length < ids.length;
+  // O motivo que veio do envio já explica a perda.
+  const avisos =
+    listaMudou && reserva.avisos.length === 0 ? [LISTA_MUDOU] : reserva.avisos;
   useEffect(() => {
     if (!feita && voltando.current) {
       voltando.current = false;
@@ -125,6 +128,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
     return (
       <Pagina>
         <ReservaFeita
+          nomeDaArena={espaco.nome}
           data={feita.data}
           itens={feita.itens}
           valor={feita.valor}
@@ -146,7 +150,8 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
         (doDia || enviando) && (
           <ResumoDaEscolha
             itens={itens}
-            aviso={reserva.erro ?? (listaMudou ? LISTA_MUDOU : null)}
+            data={data}
+            avisos={avisos}
             aberto={aberto && itens.length > 0}
           >
             {aberto ? (
@@ -199,7 +204,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             type="button"
             aria-pressed={dia.data === data}
             onClick={() => {
-              reserva.limparErro();
+              reserva.limparRecusa();
               setEscolhida(dia.data);
             }}
             // No teclado, o navegador não rola o botão que já aparece em parte. No toque, rolar aqui
@@ -215,18 +220,19 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           </button>
         ))}
       </div>
-      {!doDia && reserva.erro && (
-        <p role="alert" className="text-ui font-bold">
-          {reserva.erro}
-        </p>
-      )}
+      {!doDia &&
+        reserva.avisos.map((aviso) => (
+          <p key={aviso} role="alert" className="text-ui font-bold">
+            {aviso}
+          </p>
+        ))}
       {doDia ? (
         <GradeDoDia
           ambientes={ambientes}
           agenda={doDia}
           itens={itens}
           aoTocar={(id) => {
-            reserva.limparErro();
+            reserva.limparRecusa();
             setIdsPorDia({
               ...idsPorDia,
               [data]: tocar(ids, id, ambientes, doDia),
