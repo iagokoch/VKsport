@@ -9,9 +9,12 @@ export type Campo = keyof Contato;
 /** A mesma regra que o painel usa para abrir a conversa: sem o +, só número brasileiro com DDD. */
 function numeroCompleto(whatsapp: string) {
   const digitos = whatsapp.replace(/\D/g, "");
-  return whatsapp.trim().startsWith("+")
-    ? digitos.length >= 8
-    : /^(55)?\d{10,11}$/.test(digitos);
+  if (!whatsapp.trim().startsWith("+")) {
+    return /^(55)?\d{10,11}$/.test(digitos);
+  }
+  return digitos.startsWith("55")
+    ? /^55\d{10,11}$/.test(digitos)
+    : digitos.length >= 8;
 }
 
 /** O primeiro campo que impede a reserva, ou nulo se estiver tudo certo. */

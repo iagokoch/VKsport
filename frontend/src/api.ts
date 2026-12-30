@@ -89,7 +89,9 @@ export async function criarReserva(slug: string, reserva: NovaReserva) {
       signal: AbortSignal.timeout(PRAZO_DA_RESERVA),
     },
   );
-  return ler<ReservaCriada>(resposta);
+  // Só o que a tela usa: a resposta também traz o token do link pessoal.
+  const { valor } = await ler<ReservaCriada>(resposta);
+  return { valor };
 }
 
 /**

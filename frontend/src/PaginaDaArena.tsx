@@ -46,15 +46,21 @@ export function PaginaDaArena({ slug }: { slug: string }) {
 
 /** O conteúdo rola acima do rodapé, que assim nunca cobre um horário nem o foco do teclado. */
 function Pagina({
+  parada = false,
   children,
   rodape,
 }: {
+  /** Durante o envio, trocar de dia ou de horário confundiria a resposta. */
+  parada?: boolean;
   children: ReactNode;
   rodape?: ReactNode;
 }) {
   return (
     <main className="flex h-dvh flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div
+        inert={parada}
+        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+      >
         <div className="mx-auto flex max-w-3xl flex-col gap-space-4 p-space-4">
           <picture className="self-start">
             <source media="(prefers-color-scheme: dark)" srcSet={logoBranca} />
@@ -92,6 +98,8 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const reserva = useReserva(slug);
   const formulario = useRef<HTMLFormElement>(null);
   const botaoDeReservar = useRef<HTMLButtonElement>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const voltando = useRef(false);
   // O dia escolhido sai da lista quando a página fica aberta até ele passar.
   const { data } = dias.find((dia) => dia.data === escolhida) ?? dias[0];
   const agenda = useQuery({
@@ -102,8 +110,17 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   const doDia = agenda.isError ? undefined : agenda.data;
   const ambientes = quadrasPrimeiro(espaco.ambientes);
   const ids = idsPorDia[data] ?? [];
-  const itens = doDia ? itensEscolhidos(ids, ambientes, doDia) : [];
-  const { feita } = reserva;
+  const { enviando, feita } = reserva;
+  // Durante o envio vale o que foi pedido: a agenda pode voltar já com o próprio horário ocupado.
+  const itens =
+    enviando?.itens ?? (doDia ? itensEscolhidos(ids, ambientes, doDia) : []);
+  const listaMudou = !enviando && idsDosHorarios(itens).length < ids.length;
+  useEffect(() => {
+    if (!feita && voltando.current) {
+      voltando.current = false;
+      titulo.current?.focus();
+    }
+  }, [feita]);
   if (feita) {
     return (
       <Pagina>
@@ -115,6 +132,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
             setIdsPorDia({ ...idsPorDia, [feita.data]: [] });
             setContato({ ...contato, aceite: false });
             setAberto(false);
+            voltando.current = true;
             reserva.recomecar();
           }}
         />
@@ -123,14 +141,12 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
   }
   return (
     <Pagina
+      parada={enviando !== null}
       rodape={
-        doDia && (
+        (doDia || enviando) && (
           <ResumoDaEscolha
             itens={itens}
-            aviso={
-              reserva.erro ??
-              (idsDosHorarios(itens).length < ids.length ? LISTA_MUDOU : null)
-            }
+            aviso={reserva.erro ?? (listaMudou ? LISTA_MUDOU : null)}
             aberto={aberto && itens.length > 0}
           >
             {aberto ? (
@@ -139,7 +155,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
                 nomeDaArena={espaco.nome}
                 contato={contato}
                 aoMudar={setContato}
-                enviando={reserva.enviando}
+                enviando={enviando !== null}
                 aoEnviar={() => reserva.enviar({ data, itens, contato })}
                 aoVoltar={() => {
                   flushSync(() => setAberto(false));
@@ -169,7 +185,9 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
       }
     >
       <title>{`${espaco.nome} | VK Sports`}</title>
-      <h1 className="text-title-md">{espaco.nome}</h1>
+      <h1 ref={titulo} tabIndex={-1} className="text-title-md outline-none">
+        {espaco.nome}
+      </h1>
       <div
         role="group"
         aria-label="Dia"

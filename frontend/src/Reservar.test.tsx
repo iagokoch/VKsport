@@ -12,6 +12,7 @@ import {
   prepararTela,
   rede,
   responder,
+  rolar,
   tocar,
 } from "./testes";
 
@@ -142,6 +143,8 @@ test("envia os horários escolhidos com os dados da pessoa", async () => {
   await escolherEReservar();
   tocar(/^18:00 às 23:00/);
   preencher();
+  digitar("Nome", " Ana ");
+  digitar("WhatsApp com DDD", " (95) 95555-0101 ");
 
   confirmar();
 
@@ -176,6 +179,36 @@ test("dois toques em Confirmar fazem um pedido só", async () => {
   confirmar();
 
   expect(pedidosDeReserva()).toHaveLength(1);
+});
+
+test("durante o envio, a escolha fica parada e a agenda que atualiza não a desfaz", async () => {
+  let horarios = NOITE_LIVRE;
+  let responderReserva: (resposta: Response) => void = () => {};
+  responder(
+    () => agenda(horarios),
+    ESPACO,
+    () => new Promise((resolver) => (responderReserva = resolver)),
+  );
+  await escolherEReservar();
+  preencher();
+  confirmar();
+  await screen.findByRole("button", { name: "Reservando…" });
+  // Trocar de dia agora faria o erro aparecer no dia errado.
+  expect(botao(/^Sex 1$/).closest("[inert]")).not.toBeNull();
+  expect(botao(/^19:00/).closest("[inert]")).not.toBeNull();
+
+  // A reserva já foi gravada, mas a resposta demora: o próprio horário volta ocupado.
+  horarios = [horario("19:00", "20:00", { ocupado: true })];
+  fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+  await vi.waitFor(() =>
+    expect(screen.queryByRole("button", { name: /^19:00/ })).toBeNull(),
+  );
+  expect(await escolha()).toContain("Society 1, 19:00 às 21:00");
+  expect(await escolha()).not.toContain("Sua lista mudou");
+  expect(botao(/^Reservando…$/)).toBeDefined();
+
+  responderReserva(Response.json({ valor: 180 }, { status: 201 }));
+  await screen.findByText("Falta pagar para confirmar");
 });
 
 test("quando outra pessoa reserva antes, diz qual horário caiu e mantém o resto", async () => {
@@ -294,8 +327,14 @@ test("muitos pedidos mostra o texto da API", async () => {
 
   confirmar();
 
-  expect(await screen.findByText("Tente de novo em instantes.")).toBeDefined();
+  const aviso = await screen.findByText("Tente de novo em instantes.");
+  expect(rolar.mock.instances).toContain(aviso);
   expect(await escolha()).toContain("Society 1, 19:00 às 21:00");
+  // A agenda não mudou por causa disso: buscar de novo só gastaria a rede.
+  expect(rede.mock.lastCall?.[1]?.method).toBe("POST");
+
+  tocar(/^Sex 1$/);
+  expect(await escolha()).toBe(NADA_ESCOLHIDO);
 });
 
 test("depois de reservar, mostra o que falta com o valor da API", async () => {
@@ -345,6 +384,7 @@ test("fazer outra reserva volta à agenda atualizada, sem a escolha anterior", a
   );
 
   await screen.findByRole("button", { name: /^21:00/ });
+  expect(document.activeElement?.textContent).toBe("Arena Demo");
   expect(await escolha()).toBe(NADA_ESCOLHIDO);
   tocar(/^21:00/);
   tocar(/^Reservar$/);

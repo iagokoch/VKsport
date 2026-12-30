@@ -43,6 +43,8 @@ export function useReserva(slug: string) {
       }
     },
     onSuccess: atualizarAgenda,
+    // Nome e WhatsApp não ficam na memória depois que a tela não precisa mais deles.
+    gcTime: 0,
   });
   return {
     enviar(pedido: Pedido) {
@@ -51,7 +53,8 @@ export function useReserva(slug: string) {
         envio.mutate(pedido);
       }
     },
-    enviando: envio.isPending,
+    /** O pedido que espera resposta. */
+    enviando: envio.isPending ? envio.variables : null,
     erro: envio.error && (recusa(envio.error)?.detalhe ?? SEM_RESPOSTA),
     feita:
       envio.isSuccess && envio.variables
@@ -62,11 +65,6 @@ export function useReserva(slug: string) {
       envio.reset();
       atualizarAgenda();
     },
-    /** Não vale durante o envio, que perderia a resposta. */
-    limparErro() {
-      if (envio.isError) {
-        envio.reset();
-      }
-    },
+    limparErro: envio.reset,
   };
 }
