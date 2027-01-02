@@ -1,8 +1,6 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import logoBranca from "../../brand/logos/svg/vk-sports-logo-horizontal-white-text.svg";
-import logoNavy from "../../brand/logos/svg/vk-sports-logo-horizontal-navy-text.svg";
 import { buscarAgenda, buscarEspaco, ErroDaApi, type Espaco } from "./api";
 import { Botao } from "./Botao";
 import type { Contato } from "./contato";
@@ -15,6 +13,7 @@ import {
 } from "./escolha";
 import { FormularioDaReserva } from "./FormularioDaReserva";
 import { GradeDoDia } from "./GradeDoDia";
+import { Carregando, Falha, Pagina } from "./Pagina";
 import { ReservaFeita } from "./ReservaFeita";
 import { ResumoDaEscolha } from "./ResumoDaEscolha";
 import { useReserva } from "./useReserva";
@@ -36,41 +35,11 @@ export function PaginaDaArena({ slug }: { slug: string }) {
       {espaco.error instanceof ErroDaApi && espaco.error.status === 404 ? (
         <p>Não encontramos essa arena. Confira o link ou peça outro a ela.</p>
       ) : espaco.isError ? (
-        <Falha consulta={espaco} />
+        <Falha consulta={espaco} oQue="os horários" />
       ) : (
-        <Carregando />
+        <Carregando oQue="horários" />
       )}
     </Pagina>
-  );
-}
-
-/** O conteúdo rola acima do rodapé, que assim nunca cobre um horário nem o foco do teclado. */
-function Pagina({
-  parada = false,
-  children,
-  rodape,
-}: {
-  /** Durante o envio, trocar de dia ou de horário confundiria a resposta. */
-  parada?: boolean;
-  children: ReactNode;
-  rodape?: ReactNode;
-}) {
-  return (
-    <main className="flex h-dvh flex-col">
-      <div
-        inert={parada}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-      >
-        <div className="mx-auto flex max-w-3xl flex-col gap-space-4 p-space-4">
-          <picture className="self-start">
-            <source media="(prefers-color-scheme: dark)" srcSet={logoBranca} />
-            <img src={logoNavy} alt="VK Sports" className="h-8" />
-          </picture>
-          {children}
-        </div>
-      </div>
-      {rodape}
-    </main>
   );
 }
 
@@ -133,6 +102,7 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           data={feita.data}
           itens={feita.itens}
           valor={feita.valor}
+          token={feita.token}
           aoReservarOutra={() => {
             setIdsPorDia({ ...idsPorDia, [feita.data]: [] });
             setContato({ ...contato, aceite: false });
@@ -241,26 +211,10 @@ function AgendaDaArena({ slug, espaco }: { slug: string; espaco: Espaco }) {
           }}
         />
       ) : agenda.isError ? (
-        <Falha consulta={agenda} />
+        <Falha consulta={agenda} oQue="os horários" />
       ) : (
-        <Carregando />
+        <Carregando oQue="horários" />
       )}
     </Pagina>
-  );
-}
-
-function Carregando() {
-  return <p role="status">Carregando horários…</p>;
-}
-
-function Falha({ consulta }: { consulta: UseQueryResult }) {
-  if (consulta.isFetching) {
-    return <Carregando />;
-  }
-  return (
-    <div role="alert" className="flex flex-col items-start gap-space-3">
-      <p>Não foi possível carregar os horários. Verifique sua conexão.</p>
-      <Botao onClick={() => consulta.refetch()}>Tentar de novo</Botao>
-    </div>
   );
 }

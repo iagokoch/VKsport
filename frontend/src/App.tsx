@@ -1,3 +1,5 @@
+import { MINHA_RESERVA } from "./linkDaReserva";
+import { MinhaReserva } from "./MinhaReserva";
 import { PaginaDaArena } from "./PaginaDaArena";
 import { PaginaInicial } from "./PaginaInicial";
 
@@ -8,5 +10,8 @@ export function slugDoCaminho(caminho: string) {
 
 export function App() {
   const slug = slugDoCaminho(window.location.pathname);
+  if (slug === MINHA_RESERVA) {
+    return <MinhaReserva />;
+  }
   return slug ? <PaginaDaArena slug={slug} /> : <PaginaInicial />;
 }

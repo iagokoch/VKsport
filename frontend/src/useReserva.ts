@@ -97,7 +97,7 @@ export function useReserva(slug: string) {
       ),
     feita:
       envio.isSuccess && envio.variables
-        ? { ...envio.variables, valor: envio.data.valor }
+        ? { ...envio.variables, ...envio.data }
         : null,
     /** Volta ao começo, com a agenda já sem o que foi reservado. */
     recomecar() {

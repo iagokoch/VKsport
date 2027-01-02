@@ -90,7 +90,8 @@ export const rede =
 export function responder(
   porData: (data: string) => object,
   espaco: object = ESPACO,
-  aoReservar = async () => Response.json({ valor: 0 }, { status: 201 }),
+  aoReservar = async () =>
+    Response.json({ valor: 0, token: "ficticio" }, { status: 201 }),
 ) {
   rede.mockImplementation(async (url, pedido) => {
     if (pedido?.method === "POST") {

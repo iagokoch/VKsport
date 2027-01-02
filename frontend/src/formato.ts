@@ -13,6 +13,15 @@ export function intervalo(horarios: Horario[]) {
   return `${inicio} às ${fim}`;
 }
 
+/** A hora de um instante no relógio da arena, que pode não ser o do aparelho. */
+export function horaNaArena(instante: string, fuso: string) {
+  return new Date(instante).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: fuso,
+  });
+}
+
 /** Como em "quinta-feira, 31 de dezembro". */
 export function dataPorExtenso(data: string) {
   return new Date(data).toLocaleDateString("pt-BR", {
