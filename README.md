@@ -7,7 +7,7 @@
 
 Sistema de reservas para arenas esportivas que alugam ambientes por horário: quadras de society, futsal e futevôlei, churrasqueiras e salão. A meta é que o horário só fique reservado depois de pago, com o dinheiro caindo direto na conta do dono da arena.
 
-> **Em construção.** Há uma API de reservas; o front já mostra a agenda do link público e reserva, menos o salão. O balcão ainda não tem tela, e não há pagamento. Não está pronto para uso em produção.
+> **Em construção.** Há uma API de reservas; o front já mostra a agenda do link público, reserva, menos o salão, e acompanha a reserva pelo link pessoal. O balcão ainda não tem tela, e não há pagamento. Não está pronto para uso em produção.
 
 ## O que o sistema resolve
 
