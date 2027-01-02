@@ -74,7 +74,8 @@ class ConsultaDoCatalogoImpl implements ConsultaDoCatalogo {
   }
 
   private EspacoConsultado consultado(Espaco espaco) {
-    return new EspacoConsultado(espaco.getId(), espaco.getSlug(), ZoneId.of(espaco.getFuso()));
+    return new EspacoConsultado(
+        espaco.getId(), espaco.getNome(), espaco.getSlug(), ZoneId.of(espaco.getFuso()));
   }
 
   private String descrever(AmbienteRequisito requisito) {

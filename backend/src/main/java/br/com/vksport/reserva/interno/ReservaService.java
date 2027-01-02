@@ -151,7 +151,13 @@ class ReservaService {
             .sorted(Comparator.comparing(ItemDoJogador::inicio))
             .toList();
     return new ReservaDoJogador(
-        reserva.getData(), espaco.fuso().getId(), reserva.getStatus(), reserva.getValor(), itens);
+        espaco.nome(),
+        espaco.slug(),
+        reserva.getData(),
+        espaco.fuso().getId(),
+        reserva.getStatus(),
+        reserva.getValor(),
+        itens);
   }
 
   private ItemDoJogador itemDoJogador(UUID espacoId, ReservaAmbiente item, Ocupacao intervalo) {
