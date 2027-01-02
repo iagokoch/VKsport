@@ -478,6 +478,13 @@ test("depois de reservar, mostra o que falta com o valor da API", async () => {
       .getByRole("link", { name: "Abrir minha reserva" })
       .getAttribute("href"),
   ).toBe(`${window.location.origin}/minha-reserva#abc_-123`);
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  tocar(/^Copiar o link da minha reserva$/);
+  await screen.findByRole("button", { name: "Link copiado" });
+  expect(writeText).toHaveBeenCalledWith(
+    `${window.location.origin}/minha-reserva#abc_-123`,
+  );
   // O token não pode sobrar no aparelho depois de fechar a página.
   expect(localStorage).toHaveLength(0);
   expect(sessionStorage).toHaveLength(0);

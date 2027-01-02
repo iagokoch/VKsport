@@ -20,18 +20,28 @@ function useToken() {
   );
 }
 
+/** O 404 é uma resposta: como erro, uma falha de rede depois dele traria de volta a reserva antiga. */
+async function buscarOuNulo(token: string) {
+  try {
+    return await buscarReservaDoLink(token);
+  } catch (erro) {
+    if (erro instanceof ErroDaApi && erro.status === 404) {
+      return null;
+    }
+    throw erro;
+  }
+}
+
 export function MinhaReserva() {
   const token = useToken();
   const reserva = useQuery({
     queryKey: ["minha-reserva", token],
-    queryFn: () => buscarReservaDoLink(token),
+    queryFn: () => buscarOuNulo(token),
   });
-  const naoExiste =
-    reserva.error instanceof ErroDaApi && reserva.error.status === 404;
   return (
     <Pagina>
       <title>Minha reserva | VK Sports</title>
-      {naoExiste ? (
+      {reserva.data === null ? (
         <LinkInvalido />
       ) : reserva.data ? (
         <>
@@ -112,7 +122,7 @@ function Detalhes({
             <CopiarLink key={token} link={linkDaReserva(token)} />
           </>
         )}
-        <LinkSecundario href={`/${reserva.slug}`}>
+        <LinkSecundario href={`/${encodeURIComponent(reserva.slug)}`}>
           Ver horários da arena
         </LinkSecundario>
       </div>
@@ -155,7 +165,7 @@ function Itens({ reserva }: { reserva: ReservaDoLink }) {
         const texto = `${ambiente}, ${horaNaArena(inicio, reserva.fuso)} às ${horaNaArena(fim, reserva.fuso)}`;
         return (
           <div key={ambiente + inicio}>
-            <p>{cancelado || reservaCancelada ? <s>{texto}</s> : texto}</p>
+            <p>{cancelado ? <s>{texto}</s> : texto}</p>
             {cancelado && !reservaCancelada && (
               <p className="font-bold">A arena cancelou este item.</p>
             )}
