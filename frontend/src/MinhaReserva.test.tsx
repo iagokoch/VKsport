@@ -126,14 +126,30 @@ test("com um item cancelado, risca só ele e a chegada passa ao seguinte", async
 });
 
 test("cancelada, não pede pagamento nem oferece copiar o link", async () => {
-  responder({ status: "CANCELADA" });
+  responder({
+    status: "CANCELADA",
+    itens: RESERVA.itens.map((item) => ({ ...item, cancelado: true })),
+  });
   abrir();
 
   await titulo("Reserva cancelada");
   expect(passos()).toHaveLength(2);
   expect(screen.getByText("Society 1, 19:00 às 21:00").tagName).toBe("S");
+  // O título já diz que tudo foi cancelado.
+  expect(screen.queryByText("A arena cancelou este item.")).toBeNull();
   expect(screen.queryByText(/Pague/)).toBeNull();
   expect(screen.queryByRole("button", { name: /Copiar/ })).toBeNull();
+});
+
+test("o slug da arena não leva a outro site", async () => {
+  responder({ slug: "/outro.exemplo" });
+  abrir();
+  await titulo("Falta pagar para confirmar");
+
+  const link = screen.getByRole<HTMLAnchorElement>("link", {
+    name: "Ver horários da arena",
+  });
+  expect(link.origin).toBe(window.location.origin);
 });
 
 test("link que não vale mais orienta a falar com a arena", async () => {
@@ -199,6 +215,14 @@ test("se a arena gera outro link com a página aberta, a reserva some", async ()
 
   await titulo("Este link não abre nenhuma reserva");
   expect(screen.queryByText(/Society 1/)).toBeNull();
+
+  // Uma queda de rede depois disso não pode trazer de volta o que já tinha sumido.
+  rede.mockRejectedValue(new TypeError("Failed to fetch"));
+  voltarAPagina();
+  await vi.waitFor(() => expect(rede).toHaveBeenCalledTimes(3));
+  await act(async () => {});
+  await titulo("Este link não abre nenhuma reserva");
+  expect(screen.queryByText(/Society 1/)).toBeNull();
 });
 
 test("colar outro link na mesma aba abre a outra reserva", async () => {
@@ -236,7 +260,9 @@ test("copia o link completo e confirma", async () => {
 });
 
 test("se o navegador não deixa copiar, mostra o link para copiar à mão", async () => {
-  vi.stubGlobal("navigator", {});
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: () => Promise.reject(new Error("Negado")) },
+  });
   responder();
   abrir();
   await titulo("Falta pagar para confirmar");
