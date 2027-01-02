@@ -123,7 +123,7 @@ class AvisosTests {
   }
 
   @Test
-  void textoComDoisItensDeixaDeForaOCanceladoEMantemOValorDaReserva() {
+  void textoDaPagaDeixaDeForaOItemCanceladoEMantemOValor() {
     Arena arena = criarArena();
     Quadra primeira = criarQuadra(arena, "Quadra 1");
     Quadra segunda = criarQuadra(arena, "Quadra 2");
@@ -147,6 +147,28 @@ class AvisosTests {
         .isEqualTo(
             "Olá, Ana! Sua reserva de 05/01: Quadra 1, das 19:00 às 20:00."
                 + " Valor: R$ 200,00 (pago).");
+  }
+
+  @Test
+  void cobrancaPedeOValorSemOItemCancelado() {
+    Arena arena = criarArena();
+    Quadra primeira = criarQuadra(arena, "Quadra 1");
+    Quadra segunda = criarQuadra(arena, "Quadra 2");
+    UUID reserva =
+        lancar(
+            arena,
+            AMANHA,
+            "Ana",
+            false,
+            item(primeira.id(), primeira.horarioDasDezenove()),
+            item(segunda.id(), segunda.horarioDasVinte()));
+
+    cancelarItemDoAmbiente(arena, reserva, segunda.id());
+
+    assertThat(texto(avisos(arena), "aguardandoPagamento"))
+        .contains("Quadra 1, das 19:00 às 20:00.")
+        .contains("R$ 100,00")
+        .doesNotContain("200,00");
   }
 
   @Test

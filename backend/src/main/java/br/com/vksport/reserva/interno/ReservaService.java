@@ -201,7 +201,8 @@ class ReservaService {
 
   /**
    * Sem {@code itensDoCancelamento}, cancela a reserva inteira; com ele, só esses itens. Os que
-   * sobram precisam continuar atendendo às dependências.
+   * sobram precisam continuar atendendo às dependências. Enquanto ela não foi paga, o valor perde o
+   * preço dos itens cancelados; depois de paga, a diferença seria um reembolso.
    */
   @Transactional
   void cancelar(UUID espacoId, UUID reservaId, Set<UUID> itensDoCancelamento) {
@@ -226,6 +227,11 @@ class ReservaService {
     ocupacoes.desativarDosItens(cancelados.stream().map(ReservaAmbiente::getId).toList());
     if (restantes.isEmpty()) {
       reserva.cancelar();
+    } else if (reserva.getStatus() == StatusDaReserva.AGUARDANDO_PAGAMENTO) {
+      reserva.descontar(
+          cancelados.stream()
+              .map(ReservaAmbiente::getValor)
+              .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
   }
 

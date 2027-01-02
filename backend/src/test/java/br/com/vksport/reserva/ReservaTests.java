@@ -582,6 +582,106 @@ class ReservaTests {
     assertThat(cancelar(reserva, "{\"itens\": []}")).hasStatus(HttpStatus.BAD_REQUEST);
   }
 
+  /** Ninguém paga pelo item que a arena cancelou, e cada item é descontado uma vez só. */
+  @Test
+  void cancelarItemDeReservaNaoPagaDescontaOPrecoDele() {
+    Arena painel = criarArenaDoPainel();
+    MvcTestResult criada = reservar(painel, TERCA, tresItens(painel));
+    UUID reserva = idDaReserva(criada);
+    List<UUID> itens = idsDosItens(criada);
+
+    cancelar(reserva, itensDoCancelamento(itens.get(0)));
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("150.50");
+    assertThat(consultar(tokenDe(criada))).bodyJson().extractingPath("$.valor").isEqualTo(150.5);
+
+    assertThat(cancelar(reserva, itensDoCancelamento(itens.get(0))))
+        .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("150.50");
+
+    cancelar(reserva, itensDoCancelamento(itens.get(1)));
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("50.50");
+    assertThat(valorDa(reserva, "valor_calculado")).isEqualByComparingTo("230.50");
+  }
+
+  @Test
+  void cancelarDoisItensDeUmaVezDescontaOsDois() {
+    Arena painel = criarArenaDoPainel();
+    MvcTestResult criada = reservar(painel, TERCA, tresItens(painel));
+    UUID reserva = idDaReserva(criada);
+    List<UUID> itens = idsDosItens(criada);
+
+    cancelar(reserva, itensDoCancelamento(itens.get(0), itens.get(2)));
+
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("100.00");
+  }
+
+  @Test
+  void cancelarItemDescontaDoValorAjustadoSemPassarDeZero() {
+    Arena painel = criarArenaDoPainel();
+    MvcTestResult criada = lancar(TERCA, tresItens(painel), false);
+    UUID reserva = idDaReserva(criada);
+    List<UUID> itens = idsDosItens(criada);
+    ajustar(reserva, "{\"valor\": 200}");
+
+    cancelar(reserva, itensDoCancelamento(itens.get(0)));
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("120.00");
+
+    ajustar(reserva, "{\"valor\": 99.99}");
+    cancelar(reserva, itensDoCancelamento(itens.get(1)));
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("0.00");
+    assertThat(valorDa(reserva, "valor_calculado")).isEqualByComparingTo("230.50");
+  }
+
+  @Test
+  void cancelarMantemOValorDaReservaPagaEDaCanceladaPorInteiro() {
+    Arena painel = criarArenaDoPainel();
+    MvcTestResult criadaPaga = lancar(TERCA, tresItens(painel), true);
+    UUID paga = idDaReserva(criadaPaga);
+    UUID inteira = idDaReserva(reservar(painel, TERCA, tresItens(painel)));
+    MvcTestResult criadaAosPoucos = reservar(painel, TERCA, tresItens(painel));
+    UUID aosPoucos = idDaReserva(criadaAosPoucos);
+
+    cancelar(paga, itensDoCancelamento(idsDosItens(criadaPaga).get(0)));
+    cancelar(inteira, null);
+    for (UUID item : idsDosItens(criadaAosPoucos)) {
+      cancelar(aosPoucos, itensDoCancelamento(item));
+    }
+
+    assertThat(valorDa(paga, "valor")).isEqualByComparingTo("230.50");
+    assertThat(valorDa(inteira, "valor")).isEqualByComparingTo("230.50");
+    assertThat(statusDa(aosPoucos)).isEqualTo("CANCELADA");
+    assertThat(valorDa(aosPoucos, "valor")).isEqualByComparingTo("50.50");
+  }
+
+  @Test
+  void cancelamentoEsperaAAprovacaoEmAndamentoEMantemOValor() throws Exception {
+    MvcTestResult criada = lancar(TERCA, tresItens(criarArenaDoPainel()), false);
+    UUID reserva = idDaReserva(criada);
+
+    MvcTestResult cancelamento =
+        duranteAlteracao(
+            reserva,
+            "status = 'PAGA'",
+            () -> cancelar(reserva, itensDoCancelamento(idsDosItens(criada).get(0))));
+
+    assertThat(cancelamento).hasStatus(HttpStatus.NO_CONTENT);
+    assertThat(statusDa(reserva)).isEqualTo("PAGA");
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("230.50");
+  }
+
+  @Test
+  void cancelamentoEsperaOAjusteEmAndamentoEDescontaDoValorNovo() throws Exception {
+    MvcTestResult criada = lancar(TERCA, tresItens(criarArenaDoPainel()), false);
+    UUID reserva = idDaReserva(criada);
+
+    duranteAlteracao(
+        reserva,
+        "valor = 200",
+        () -> cancelar(reserva, itensDoCancelamento(idsDosItens(criada).get(0))));
+
+    assertThat(valorDa(reserva, "valor")).isEqualByComparingTo("120.00");
+  }
+
   @Test
   void mensagemDaDependenciaDizOQueFalta() {
     Arena arena = criarArena("America/Sao_Paulo");
@@ -801,22 +901,30 @@ class ReservaTests {
   @Test
   void ajusteEsperaAAprovacaoEmAndamentoENaoADesfaz() throws Exception {
     UUID reserva = reservaDoBalcaoAguardandoPagamento(criarArenaDoPainel());
+
+    MvcTestResult ajuste =
+        duranteAlteracao(reserva, "status = 'PAGA'", () -> ajustar(reserva, "{\"valor\": 50}"));
+
+    assertThat(ajuste).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(statusDa(reserva)).isEqualTo("PAGA");
+  }
+
+  /** Faz o pedido enquanto outra transação altera a reserva, e só a confirma com ele à espera. */
+  private MvcTestResult duranteAlteracao(
+      UUID reserva, String alteracao, Callable<MvcTestResult> pedido) throws Exception {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
-      Future<MvcTestResult> ajuste =
-          transacao.execute(aprovacao -> {
+      return transacao
+          .execute(emAndamento -> {
             jdbcClient
-                .sql("UPDATE reserva SET status = 'PAGA' WHERE id = :id")
+                .sql("UPDATE reserva SET " + alteracao + " WHERE id = :id")
                 .param("id", reserva)
                 .update();
-            Future<MvcTestResult> pendente =
-                executor.submit(() -> ajustar(reserva, "{\"valor\": 50}"));
+            Future<MvcTestResult> pendente = executor.submit(pedido);
             await().until(() -> contar("pg_locks WHERE NOT granted") > 0);
             return pendente;
-          });
-
-      assertThat(ajuste.get()).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY);
-      assertThat(statusDa(reserva)).isEqualTo("PAGA");
+          })
+          .get();
     } finally {
       executor.shutdown();
     }
@@ -1143,6 +1251,16 @@ class ReservaTests {
         .param("inicio", inicio)
         .param("fim", fim)
         .update();
+  }
+
+  /** Quadras novas de R$ 80, R$ 100 e R$ 50,50, sem dependência entre elas: R$ 230,50 ao todo. */
+  private String tresItens(Arena painel) {
+    return Stream.of("80.00", "100.00", "50.50")
+        .map(preco -> {
+          UUID quadra = criarQuadra(painel);
+          return item(quadra, criarHorario(painel, quadra, TODOS_OS_DIAS, "19:00", "20:00", preco));
+        })
+        .collect(Collectors.joining(","));
   }
 
   private UUID reservaDoBalcaoAguardandoPagamento(Arena painel) {

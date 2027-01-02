@@ -30,7 +30,7 @@ Este arquivo vale para qualquer agente e fornecedor (Claude Code, Codex). O pape
 
 - A reserva dupla é impossível no banco: restrição `EXCLUDE` na tabela de ocupação (RN-06, RNF-04). O código traduz a violação em 409.
 - Instantes em UTC (`timestamptz`); datas e horas interpretadas no fuso de cada Espaço (`America/Sao_Paulo`, `America/Boa_Vista`...), nunca fixo no código (RNF-05 revisada); `Clock` injetável.
-- Dinheiro em `numeric(10,2)` no banco e `BigDecimal` no Java. O valor da reserva é gravado na criação (RN-05).
+- Dinheiro em `numeric(10,2)` no banco e `BigDecimal` no Java. O valor da reserva é gravado na criação; enquanto ela não foi paga, cancelar só parte dela desconta o preço dos itens cancelados (RN-05).
 - Endpoints públicos nunca devolvem nome nem WhatsApp de jogador; a agenda mostra só livre/ocupado (RN-31).
 - Erros em Problem Details (RFC 9457), mensagens em português.
 
