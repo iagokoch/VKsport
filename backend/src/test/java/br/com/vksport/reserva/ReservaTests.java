@@ -948,6 +948,8 @@ class ReservaTests {
     assertThat(consulta).hasStatus(HttpStatus.OK);
     assertThat(consulta).bodyJson().extractingPath("$.data").isEqualTo(TERCA.toString());
     assertThat(consulta).bodyJson().extractingPath("$.fuso").isEqualTo(fusoDoPainel());
+    assertThat(consulta).bodyJson().extractingPath("$.espaco").isEqualTo(doPainel("nome"));
+    assertThat(consulta).bodyJson().extractingPath("$.slug").isEqualTo(doPainel("slug"));
     assertThat(consulta).bodyJson().extractingPath("$.status").isEqualTo("AGUARDANDO_PAGAMENTO");
     assertThat(consulta).bodyJson().extractingPath("$.valor").isEqualTo(350.0);
     // Em ordem de início, não de pedido.
@@ -1112,8 +1114,12 @@ class ReservaTests {
   }
 
   private String fusoDoPainel() {
+    return doPainel("fuso");
+  }
+
+  private String doPainel(String coluna) {
     return jdbcClient
-        .sql("SELECT fuso FROM espaco WHERE id = :id")
+        .sql("SELECT " + coluna + " FROM espaco WHERE id = :id")
         .param("id", espacoDoPainel)
         .query(String.class)
         .single();

@@ -7,6 +7,8 @@ import java.util.List;
 
 /** O que o link pessoal mostra: nada de nome nem WhatsApp (RN-31). Os instantes saem em UTC. */
 record ReservaDoJogador(
+    String espaco,
+    String slug,
     LocalDate data,
     String fuso,
     StatusDaReserva status,
