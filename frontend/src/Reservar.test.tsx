@@ -449,7 +449,8 @@ test("depois de reservar, mostra o que falta com o valor da API", async () => {
     () => agenda(NOITE_LIVRE),
     ESPACO,
     // O preço mudou depois que a agenda foi aberta: vale o que a API gravou.
-    async () => Response.json({ valor: 200.5 }, { status: 201 }),
+    async () =>
+      Response.json({ valor: 200.5, token: "abc_-123" }, { status: 201 }),
   );
   await escolherEReservar();
   preencher();
@@ -468,9 +469,18 @@ test("depois de reservar, mostra o que falta com o valor da API", async () => {
   ).toEqual([
     "✓Horário separadoArena Demoquinta-feira, 31 de dezembroSociety 1, 19:00 às 21:00",
     "2Pague R$ 200,50 à arenaA arena marca como paga quando receber.",
+    "3Acompanhe pelo seu linkEle mostra se o pagamento já foi confirmado. Guarde agora: esta tela não aparece de novo.",
   ]);
   expect(document.title).toBe("Arena Demo | VK Sports");
   expect(screen.queryByRole("region", { name: "Sua escolha" })).toBeNull();
+  expect(
+    screen
+      .getByRole("link", { name: "Abrir minha reserva" })
+      .getAttribute("href"),
+  ).toBe(`${window.location.origin}/minha-reserva#abc_-123`);
+  // O token não pode sobrar no aparelho depois de fechar a página.
+  expect(localStorage).toHaveLength(0);
+  expect(sessionStorage).toHaveLength(0);
 });
 
 test("fazer outra reserva volta à agenda atualizada, sem a escolha anterior", async () => {

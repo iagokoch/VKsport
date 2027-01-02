@@ -44,6 +44,24 @@ export interface NovaReserva {
 
 export interface ReservaCriada {
   valor: number;
+  /** O segredo do link pessoal: só vai para o link, nunca para o armazenamento do navegador. */
+  token: string;
+}
+
+export interface ReservaDoLink {
+  espaco: string;
+  slug: string;
+  data: string;
+  fuso: string;
+  status: "AGUARDANDO_PAGAMENTO" | "PAGA" | "CANCELADA";
+  valor: number;
+  /** Em ordem de início. */
+  itens: {
+    ambiente: string;
+    inicio: string;
+    fim: string;
+    cancelado: boolean;
+  }[];
 }
 
 export class ErroDaApi extends Error {
@@ -76,6 +94,15 @@ export function buscarAgenda(slug: string, data: string) {
   return buscar<Agenda>(`${encodeURIComponent(slug)}/agenda?data=${data}`);
 }
 
+/** O token vai no cabeçalho, e não no endereço, para não aparecer em log de acesso. */
+export async function buscarReservaDoLink(token: string) {
+  return ler<ReservaDoLink>(
+    await fetch("/api/publico/minha-reserva", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
+}
+
 /** Em rede ruim, a resposta pode nunca chegar; melhor avisar do que prender a tela. */
 const PRAZO_DA_RESERVA = 20_000;
 
@@ -89,9 +116,8 @@ export async function criarReserva(slug: string, reserva: NovaReserva) {
       signal: AbortSignal.timeout(PRAZO_DA_RESERVA),
     },
   );
-  // Só o que a tela usa: a resposta também traz o token do link pessoal.
-  const { valor } = await ler<ReservaCriada>(resposta);
-  return { valor };
+  const { valor, token } = await ler<ReservaCriada>(resposta);
+  return { valor, token };
 }
 
 /**

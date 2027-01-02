@@ -3,9 +3,12 @@ import { criarReserva } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
-test("a reserva criada não carrega o token do link pessoal", async () => {
+test("da reserva criada, só saem o valor e o token do link pessoal", async () => {
   vi.stubGlobal("fetch", async () =>
-    Response.json({ valor: 90, token: "ficticio" }, { status: 201 }),
+    Response.json(
+      { id: "1", valor: 90, token: "ficticio", status: "PAGA" },
+      { status: 201 },
+    ),
   );
 
   const criada = await criarReserva("arena-demo", {
@@ -16,5 +19,5 @@ test("a reserva criada não carrega o token do link pessoal", async () => {
     itens: [],
   });
 
-  expect(criada).toEqual({ valor: 90 });
+  expect(criada).toEqual({ valor: 90, token: "ficticio" });
 });

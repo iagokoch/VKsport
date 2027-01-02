@@ -1,21 +1,27 @@
-import { type ReactNode, useEffect, useRef } from "react";
-import { Botao } from "./Botao";
+import { useEffect, useRef } from "react";
+import { Botao, LinkSecundario } from "./Botao";
+import { CopiarLink } from "./CopiarLink";
 import type { ItemEscolhido } from "./escolha";
 import { dataPorExtenso, intervalo, reais } from "./formato";
+import { linkDaReserva } from "./linkDaReserva";
+import { Passo } from "./Passo";
 
 export function ReservaFeita({
   nomeDaArena,
   data,
   itens,
   valor,
+  token,
   aoReservarOutra,
 }: {
   nomeDaArena: string;
   data: string;
   itens: ItemEscolhido[];
   valor: number;
+  token: string;
   aoReservarOutra: () => void;
 }) {
+  const link = linkDaReserva(token);
   const titulo = useRef<HTMLHeadingElement>(null);
   // A tela trocou inteira: o leitor de tela e a rolagem recomeçam daqui.
   useEffect(() => titulo.current?.focus(), []);
@@ -38,39 +44,20 @@ export function ReservaFeita({
         <Passo marca="2" titulo={`Pague ${reais.format(valor)} à arena`}>
           <p>A arena marca como paga quando receber.</p>
         </Passo>
+        <Passo marca="3" titulo="Acompanhe pelo seu link">
+          <p>
+            Ele mostra se o pagamento já foi confirmado. Guarde agora: esta tela
+            não aparece de novo.
+          </p>
+        </Passo>
       </ol>
-      <Botao secundario onClick={aoReservarOutra}>
-        Fazer outra reserva
-      </Botao>
+      <div className="mt-auto flex flex-col gap-space-2 sm:mt-0">
+        <CopiarLink link={link} />
+        <LinkSecundario href={link}>Abrir minha reserva</LinkSecundario>
+        <Botao secundario onClick={aoReservarOutra}>
+          Fazer outra reserva
+        </Botao>
+      </div>
     </>
-  );
-}
-
-function Passo({
-  marca,
-  feito = false,
-  titulo,
-  children,
-}: {
-  marca: string;
-  feito?: boolean;
-  titulo: string;
-  children: ReactNode;
-}) {
-  return (
-    <li className="group flex gap-space-3">
-      <div aria-hidden="true" className="flex flex-col items-center">
-        <span
-          className={`flex size-space-6 shrink-0 items-center justify-center rounded-vk-full border text-ui font-bold ${feito ? "border-vk-lime bg-vk-lime text-vk-navy" : "border-vk-navy/20 dark:border-vk-white/25"}`}
-        >
-          {marca}
-        </span>
-        <span className="my-space-1 w-px flex-1 bg-vk-navy/20 group-last:hidden dark:bg-vk-white/25" />
-      </div>
-      <div className="min-w-0 break-words pb-space-5 pt-space-1 text-ui font-normal tabular-nums">
-        <p className="text-body font-bold">{titulo}</p>
-        {children}
-      </div>
-    </li>
   );
 }
