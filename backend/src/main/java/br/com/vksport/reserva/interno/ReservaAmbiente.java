@@ -47,6 +47,10 @@ class ReservaAmbiente {
     return ambienteId;
   }
 
+  BigDecimal getValor() {
+    return valor;
+  }
+
   boolean isAtivo() {
     return ativo;
   }

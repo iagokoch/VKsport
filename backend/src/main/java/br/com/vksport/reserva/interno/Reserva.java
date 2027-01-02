@@ -103,6 +103,11 @@ class Reserva {
     this.valor = novoValor;
   }
 
+  /** RN-05: o ajuste feito no balcão pode valer menos que o item, e o valor não fica negativo. */
+  void descontar(BigDecimal desconto) {
+    this.valor = valor.subtract(desconto).max(BigDecimal.ZERO);
+  }
+
   void aprovar() {
     this.status = StatusDaReserva.PAGA;
   }
